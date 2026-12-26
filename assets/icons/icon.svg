@@ -1,93 +1,168 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="栖页 GroveRead 图标">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="森间 GroveHub 图标">
   <defs>
-    <linearGradient id="forestBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#5a8e68"/>
-      <stop offset="55%" stop-color="#4e805b"/>
-      <stop offset="100%" stop-color="#3b6546"/>
+    <!-- Warm森系 paper tile -->
+    <linearGradient id="paperBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fbf8f1"/>
+      <stop offset="52%" stop-color="#f5f1e7"/>
+      <stop offset="100%" stop-color="#eae1ce"/>
     </linearGradient>
-    <radialGradient id="sunGlow" cx="28%" cy="22%" r="65%">
-      <stop offset="0%" stop-color="#f5f1e7" stop-opacity="0.14"/>
+    <radialGradient id="sunHalo" cx="50%" cy="40%" r="50%">
+      <stop offset="0%" stop-color="#fffbf2" stop-opacity="0.9"/>
+      <stop offset="58%" stop-color="#f8eed4" stop-opacity="0.28"/>
       <stop offset="100%" stop-color="#f5f1e7" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="pageLeft" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#faf6ec"/>
-      <stop offset="78%" stop-color="#f5f1e7"/>
-      <stop offset="100%" stop-color="#e3d8c3"/>
+    <radialGradient id="ginkgoAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f4d27a" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#f4d27a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mapleAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e48761" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#e48761" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 森屿 Forest Canopy -->
+    <linearGradient id="forestDeep" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#4e805b"/>
+      <stop offset="100%" stop-color="#375f42"/>
     </linearGradient>
-    <linearGradient id="pageRight" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#e3d8c3"/>
-      <stop offset="22%" stop-color="#f5f1e7"/>
-      <stop offset="100%" stop-color="#fbf8f0"/>
+    <linearGradient id="forestMain" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#5d9468"/>
+      <stop offset="55%" stop-color="#4e805b"/>
+      <stop offset="100%" stop-color="#3c6848"/>
     </linearGradient>
-    <linearGradient id="coverBack" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#35563f"/>
-      <stop offset="100%" stop-color="#253e2c"/>
+    <linearGradient id="oakSunlit" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#76a863"/>
+      <stop offset="60%" stop-color="#57874b"/>
+      <stop offset="100%" stop-color="#497644"/>
     </linearGradient>
+
+    <!-- 燃林 Maple / Ember Canopy -->
+    <linearGradient id="mapleMain" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#e2815a"/>
+      <stop offset="48%" stop-color="#c86443"/>
+      <stop offset="100%" stop-color="#a6482c"/>
+    </linearGradient>
+    <linearGradient id="emberGlow" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#f6bc7b"/>
+      <stop offset="100%" stop-color="#dc744d"/>
+    </linearGradient>
+
+    <!-- 栖页 Golden Ginkgo & Open Book -->
     <linearGradient id="ginkgoGold" x1="0.15" y1="0" x2="0.85" y2="1">
       <stop offset="0%" stop-color="#f6cf5e"/>
       <stop offset="52%" stop-color="#e0ad38"/>
-      <stop offset="100%" stop-color="#c68d21"/>
+      <stop offset="100%" stop-color="#c38b20"/>
+    </linearGradient>
+    <linearGradient id="hillMoss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6b9a61"/>
+      <stop offset="100%" stop-color="#4b7b56"/>
+    </linearGradient>
+    <linearGradient id="bookCover" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3f6c4c"/>
+      <stop offset="100%" stop-color="#2b4c35"/>
+    </linearGradient>
+    <linearGradient id="pageLeft" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#fffdf8"/>
+      <stop offset="78%" stop-color="#faf5ea"/>
+      <stop offset="100%" stop-color="#e5dac4"/>
+    </linearGradient>
+    <linearGradient id="pageRight" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e5dac4"/>
+      <stop offset="22%" stop-color="#faf5ea"/>
+      <stop offset="100%" stop-color="#fffdf8"/>
     </linearGradient>
     <linearGradient id="ribbonGold" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#e7b844"/>
-      <stop offset="100%" stop-color="#c68e26"/>
+      <stop offset="0%" stop-color="#e8b844"/>
+      <stop offset="100%" stop-color="#c48a20"/>
     </linearGradient>
   </defs>
 
-  <!-- Forest green rounded tile -->
-  <rect width="512" height="512" rx="112" fill="url(#forestBg)"/>
-  <rect width="512" height="512" rx="112" fill="url(#sunGlow)"/>
-  <rect x="20" y="20" width="472" height="472" rx="94" fill="none" stroke="#f5f1e7" stroke-opacity="0.14" stroke-width="3"/>
+  <!-- Warm 森系 Paper Rounded Card -->
+  <rect width="512" height="512" rx="112" fill="url(#paperBg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#sunHalo)"/>
+  <rect x="24" y="24" width="464" height="464" rx="90" fill="none" stroke="#4e805b" stroke-opacity="0.10" stroke-width="2.6"/>
 
-  <!-- Soft shadow beneath open book -->
-  <ellipse cx="256" cy="384" rx="164" ry="24" fill="#1d3423" opacity="0.34"/>
+  <!-- Soft feathered radial auras behind side crowns -->
+  <circle cx="146" cy="226" r="78" fill="url(#ginkgoAura)"/>
+  <circle cx="366" cy="224" r="78" fill="url(#mapleAura)"/>
 
-  <!-- Hardcover backing peeking beneath pages -->
-  <path d="M 88 208 C 138 192, 206 196, 256 224 C 306 196, 374 192, 424 208 L 424 364 C 372 348, 306 352, 256 380 C 206 352, 140 348, 88 364 Z" fill="url(#coverBack)"/>
-
-  <!-- Stacked cream paper edges -->
-  <path d="M 98 350 C 148 334, 208 338, 256 366 C 304 338, 364 334, 414 350 L 414 360 C 364 344, 304 348, 256 376 C 208 348, 148 344, 98 360 Z" fill="#dfd4bc"/>
-
-  <!-- Left open page -->
-  <path d="M 102 194 C 150 180, 210 184, 256 214 L 256 362 C 210 334, 150 330, 102 344 Z" fill="url(#pageLeft)" stroke="#d9ccb2" stroke-width="2"/>
-
-  <!-- Right open page -->
-  <path d="M 410 194 C 362 180, 302 184, 256 214 L 256 362 C 302 334, 362 330, 410 344 Z" fill="url(#pageRight)" stroke="#d9ccb2" stroke-width="2"/>
-
-  <!-- Subtle editorial text lines on left page -->
-  <g stroke="#bdae91" stroke-width="5.5" stroke-linecap="round" opacity="0.62">
-    <path d="M 128 228 C 162 221, 196 224, 228 236" fill="none"/>
-    <path d="M 128 252 C 162 245, 198 248, 232 261" fill="none"/>
-    <path d="M 128 276 C 162 269, 198 272, 232 285" fill="none"/>
-    <path d="M 128 300 C 158 294, 188 296, 214 305" fill="none"/>
-  </g>
-
-  <!-- Subtle typography lines on lower right page -->
-  <g stroke="#bdae91" stroke-width="5" stroke-linecap="round" opacity="0.45">
-    <path d="M 284 288 C 318 276, 354 273, 384 280" fill="none"/>
-    <path d="M 284 312 C 314 302, 344 299, 370 304" fill="none"/>
-  </g>
-
-  <!-- Center spine crease -->
-  <line x1="256" y1="214" x2="256" y2="364" stroke="#c3b497" stroke-width="2.5"/>
-
-  <!-- Golden silk bookmark ribbon extending from spine bottom -->
-  <path d="M 248 214 L 264 214 L 264 398 L 256 386 L 248 398 Z" fill="url(#ribbonGold)" opacity="0.92"/>
-
-  <!-- Authentic fan-shaped Golden Ginkgo leaf bookmark tucked into top spine -->
-  <g transform="translate(274, 216) rotate(14)">
-    <!-- Soft shadow onto paper -->
-    <path d="M 0 0 C -34 -12, -62 -28, -74 -54 C -74 -84, -36 -104, -5 -80 L 0 -64 L 5 -80 C 36 -104, 74 -84, 74 -54 C 62 -28, 34 -12, 0 0 Z" fill="#3a4c38" opacity="0.18" transform="translate(5, 8)"/>
-    <!-- Delicate curved petiole stem -->
-    <path d="M 0 -2 C -2 18, -8 34, -18 48" fill="none" stroke="#b98321" stroke-width="6" stroke-linecap="round"/>
-    <!-- Classic wide fan-shaped bilobed ginkgo blade -->
-    <path d="M 0 0 C -34 -12, -62 -28, -74 -54 C -74 -84, -36 -104, -5 -80 L 0 -64 L 5 -80 C 36 -104, 74 -84, 74 -54 C 62 -28, 34 -12, 0 0 Z" fill="url(#ginkgoGold)" stroke="#b98321" stroke-width="2.5" stroke-linejoin="round"/>
-    <!-- Radiating golden leaf veins -->
-    <g stroke="#fae39c" stroke-width="2.5" stroke-linecap="round" opacity="0.78" fill="none">
-      <path d="M 0 -6 C -18 -26, -34 -44, -50 -62"/>
-      <path d="M 0 -6 C -9 -30, -17 -52, -24 -74"/>
-      <path d="M 0 -6 C 9 -30, 17 -52, 24 -74"/>
-      <path d="M 0 -6 C 18 -26, 34 -44, 50 -62"/>
+  <!-- Left Tree: 栖页 Golden Ginkgo -->
+  <g id="ginkgo-tree">
+    <path d="M 176 344 C 170 314, 162 286, 152 258" fill="none" stroke="#785c3a" stroke-width="8.5" stroke-linecap="round"/>
+    <g transform="translate(148, 234) rotate(-16)">
+      <path d="M 0 34 C -32 22, -58 6, -64 -20 C -64 -48, -30 -64, -4 -42 L 0 -28 L 4 -42 C 30 -64, 64 -48, 64 -20 C 58 6, 32 22, 0 34 Z" fill="url(#ginkgoGold)" stroke="#b8841e" stroke-width="2.2" stroke-linejoin="round"/>
+      <g stroke="#fae6a8" stroke-width="2.4" stroke-linecap="round" opacity="0.85" fill="none">
+        <path d="M 0 24 C -15 4, -29 -12, -43 -27"/>
+        <path d="M 0 24 C -8 1, -15 -18, -21 -38"/>
+        <path d="M 0 24 C 8 1, 15 -18, 21 -38"/>
+        <path d="M 0 24 C 15 4, 29 -12, 43 -27"/>
+      </g>
     </g>
   </g>
+
+  <!-- Right Tree: 燃林 Warm Maple / Ember Crown -->
+  <g id="maple-tree">
+    <path d="M 336 344 C 342 314, 350 286, 360 258" fill="none" stroke="#6f4c3a" stroke-width="8.5" stroke-linecap="round"/>
+    <g transform="translate(364, 224) rotate(12)">
+      <path d="M 0 -64 C 18 -46, 56 -24, 56 14 C 56 44, 32 62, 0 62 C -32 62, -56 44, -56 14 C -56 -16, -28 -36, -12 -46 C -10 -32, -4 -24, 2 -20 C -2 -36, -3 -50, 0 -64 Z" fill="url(#mapleMain)"/>
+      <path d="M 3 -22 C 16 -8, 30 6, 30 25 C 30 41, 17 52, 0 52 C -15 52, -26 42, -26 27 C -26 14, -14 2, -4 -8 C -3 2, 1 6, 5 8 C 3 -3, 2 -12, 3 -22 Z" fill="url(#emberGlow)" opacity="0.68"/>
+      <path d="M 0 54 L 0 4 M 0 32 L -18 18 M 0 24 L 18 12" fill="none" stroke="#fce2c8" stroke-width="2.4" stroke-linecap="round" opacity="0.76"/>
+    </g>
+  </g>
+
+  <!-- Center Hero Tree: 森屿 Lush Layered Forest Canopy -->
+  <g id="forest-tree">
+    <path d="M 248 348 L 251 224 L 261 224 L 264 348 Z" fill="#6b4e37"/>
+    <path d="M 254 348 L 255 228" stroke="#85654a" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+    <path d="M 256 266 L 232 242 M 256 254 L 280 234" stroke="#6b4e37" stroke-width="6" stroke-linecap="round"/>
+
+    <!-- Back canopy shadow lobes -->
+    <circle cx="280" cy="198" r="54" fill="url(#forestDeep)"/>
+    <circle cx="230" cy="204" r="50" fill="url(#forestDeep)"/>
+
+    <!-- Primary 森绿 lush crown -->
+    <circle cx="256" cy="142" r="52" fill="url(#forestMain)"/>
+    <circle cx="215" cy="190" r="46" fill="url(#forestMain)"/>
+    <circle cx="297" cy="190" r="46" fill="url(#forestMain)"/>
+    <circle cx="256" cy="210" r="52" fill="url(#forestMain)"/>
+
+    <!-- Sunlit Oak-Green layered clusters -->
+    <circle cx="239" cy="152" r="36" fill="url(#oakSunlit)"/>
+    <circle cx="216" cy="186" r="30" fill="url(#oakSunlit)"/>
+    <circle cx="274" cy="168" r="26" fill="#57874b" opacity="0.62"/>
+    <ellipse cx="238" cy="130" rx="20" ry="12" transform="rotate(-22 238 130)" fill="#8ac074" opacity="0.42"/>
+  </g>
+
+  <!-- Gentle Mossy Meadow Horizon uniting the 3 trees -->
+  <path d="M 122 346 C 166 312, 214 310, 256 328 C 298 310, 346 312, 390 346 C 352 356, 304 360, 256 376 C 208 360, 160 356, 122 346 Z" fill="url(#hillMoss)"/>
+  <path d="M 156 346 C 194 326, 228 326, 256 340 C 284 326, 318 326, 356 346" fill="none" stroke="#8ab87a" stroke-width="3" stroke-linecap="round" opacity="0.52"/>
+
+  <!-- Soft shadow beneath Open Book cradle -->
+  <ellipse cx="256" cy="414" rx="150" ry="16" fill="#2f4a36" opacity="0.16"/>
+
+  <!-- Open Book Hardcover Backing (栖页 cradle) -->
+  <path d="M 90 330 C 142 318, 206 324, 256 352 C 306 324, 370 318, 422 330 L 422 396 C 370 382, 306 386, 256 412 C 206 386, 142 382, 90 396 Z" fill="url(#bookCover)"/>
+
+  <!-- Stacked Cream Page Edge -->
+  <path d="M 100 384 C 150 370, 208 375, 256 401 C 304 375, 362 370, 412 384 L 412 392 C 362 378, 304 383, 256 409 C 208 383, 150 378, 100 392 Z" fill="#dfd4bc"/>
+
+  <!-- Left Open Page -->
+  <path d="M 104 322 C 152 312, 210 318, 256 348 L 256 398 C 210 372, 152 368, 104 380 Z" fill="url(#pageLeft)" stroke="#d3c5aa" stroke-width="2"/>
+
+  <!-- Right Open Page -->
+  <path d="M 408 322 C 360 312, 302 318, 256 348 L 256 398 C 302 372, 360 368, 408 380 Z" fill="url(#pageRight)" stroke="#d3c5aa" stroke-width="2"/>
+
+  <!-- Subtle Page Typography Strokes -->
+  <g stroke="#c6b89d" stroke-width="4.5" stroke-linecap="round" opacity="0.62" fill="none">
+    <path d="M 126 348 C 158 344, 192 346, 224 356"/>
+    <path d="M 126 365 C 158 361, 190 363, 216 371"/>
+    <path d="M 386 348 C 354 344, 320 346, 288 356"/>
+    <path d="M 386 365 C 354 361, 322 363, 296 371"/>
+  </g>
+
+  <!-- Center Spine Crease -->
+  <line x1="256" y1="348" x2="256" y2="399" stroke="#c3b497" stroke-width="2.4"/>
+
+  <!-- Golden Silk Bookmark Ribbon Tab -->
+  <path d="M 248 396 L 264 396 L 264 432 L 256 422 L 248 432 Z" fill="url(#ribbonGold)"/>
 </svg>

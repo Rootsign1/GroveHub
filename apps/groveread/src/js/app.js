@@ -27,6 +27,58 @@
   };
 
   const dom = {};
+  let appReady = false;
+  let resolveAppReady = null;
+  const appReadyPromise = new Promise((resolve) => {
+    resolveAppReady = resolve;
+  });
+  let lastNotifiedReadingMinute = -1;
+
+  function getParentHub() {
+    try {
+      if (window.parent && window.parent !== window && window.parent.GroveHub) {
+        return window.parent.GroveHub;
+      }
+    } catch (e) {
+      // Cross-origin frame guard
+    }
+    return null;
+  }
+
+  function setHubImmersive(isImmersive) {
+    const hub = getParentHub();
+    if (hub && typeof hub.setImmersive === 'function') {
+      try {
+        hub.setImmersive(Boolean(isImmersive));
+      } catch (e) {}
+    }
+  }
+
+  function getTodaySummary() {
+    const live = getTodayLiveStats();
+    return {
+      date: live.date,
+      readingSeconds: live.todaySeconds,
+      readingMinutes: live.todayMinutes,
+      dailyGoalMinutes: live.goalMinutes,
+      bookCount: state.books.length,
+      todayBooks: live.bookTitles.slice(),
+      groveSyncedMinutes: live.syncedMinutes
+    };
+  }
+
+  function notifyHubSummaryChanged() {
+    if (GroveRead.HubBridge && typeof GroveRead.HubBridge.notifySummaryChanged === 'function') {
+      GroveRead.HubBridge.notifySummaryChanged();
+      return;
+    }
+    const hub = getParentHub();
+    if (hub && typeof hub.notifySummaryChanged === 'function') {
+      try {
+        hub.notifySummaryChanged('groveread', getTodaySummary());
+      } catch (e) {}
+    }
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -177,6 +229,7 @@
   // ==================== Service Worker ====================
 
   function registerServiceWorker() {
+    if (getParentHub()) return;
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const proto = window.location && window.location.protocol;
     const host = window.location && window.location.hostname;
@@ -247,6 +300,15 @@
     renderShelf();
     refreshTodayRing();
     updateShelfGoalBanner();
+    notifyHubSummaryChanged();
+  }
+
+  async function refreshReadingLogs() {
+    const logs = await GroveRead.Storage.getAllReadingLogs();
+    state.readingLogs = Array.isArray(logs) ? logs : [];
+    refreshTodayRing();
+    updateShelfGoalBanner();
+    notifyHubSummaryChanged();
   }
 
   // ==================== Today's 20-min Ring & Banner ====================
@@ -901,6 +963,7 @@
       }
     } catch (err) {
       console.error('[GroveRead] Failed to open book:', err);
+      setHubImmersive(false);
       document.body.classList.remove('reader-open');
       if (dom.readerView) dom.readerView.classList.add('hidden');
       if (dom.shelfView) dom.shelfView.classList.remove('hidden');
@@ -921,6 +984,7 @@
       try { state.activeSession.dispose(); } catch (e) {}
     }
 
+    setHubImmersive(false);
     state.activeBookId = null;
     state.activeSession = null;
 
@@ -1016,7 +1080,15 @@
 
     if (dom.gdSetupSection) dom.gdSetupSection.classList.add('hidden');
     if (dom.gdSyncSection) dom.gdSyncSection.classList.remove('hidden');
-    if (dom.gdPreviewLoading) dom.gdPreviewLoading.classList.remove('hidden');
+    const inHub = Boolean(GroveRead.GroveDayBridge && typeof GroveRead.GroveDayBridge.isInHub === 'function' && GroveRead.GroveDayBridge.isInHub());
+    if (dom.btnGdEditConfig) dom.btnGdEditConfig.classList.toggle('hidden', inHub);
+    if (dom.gdPreviewLoading) {
+      const span = dom.gdPreviewLoading.querySelector('span:last-child');
+      if (span) {
+        span.textContent = inHub ? '正在读取森屿今日记录…' : '正在从森屿私有 Gist 读取今日记录…';
+      }
+      dom.gdPreviewLoading.classList.remove('hidden');
+    }
     if (dom.gdPreviewError) dom.gdPreviewError.classList.add('hidden');
     if (dom.gdSyncError) dom.gdSyncError.classList.add('hidden');
     if (dom.gdPreviewContent) dom.gdPreviewContent.classList.add('hidden');
@@ -1165,6 +1237,7 @@
       refreshTodayRing();
       updateShelfGoalBanner();
       refreshSyncModalUI();
+      notifyHubSummaryChanged();
 
       if (GroveRead.GistSync && GroveRead.GistSync.isConfigured()) {
         GroveRead.GistSync.scheduleSync();
@@ -1965,7 +2038,11 @@
     }
 
     document.addEventListener('click', (e) => {
-      if (state.activeMenuBookId && dom.bookActionMenu && !dom.bookActionMenu.contains(e.target) && !e.target.closest('[data-menu-book-id]')) {
+      if (!state.activeMenuBookId || !dom.bookActionMenu) return;
+      const targetNode = e.target instanceof Node ? e.target : null;
+      if (!targetNode) return;
+      const onMenuBtn = targetNode.closest ? targetNode.closest('[data-menu-book-id]') : null;
+      if (!dom.bookActionMenu.contains(targetNode) && !onMenuBtn) {
         closeBookMenu();
       }
     });
@@ -2193,12 +2270,17 @@
     if (GroveRead.Timer) {
       GroveRead.Timer.onTick((tick) => {
         refreshTodayRing(tick.todayMinutes, tick.goalMinutes);
+        if (tick.todayMinutes !== lastNotifiedReadingMinute) {
+          lastNotifiedReadingMinute = tick.todayMinutes;
+          notifyHubSummaryChanged();
+        }
       });
 
       GroveRead.Timer.onGoalReached((info) => {
         const mins = (info && info.minutes) || getGoalMinutes();
         refreshTodayRing(mins, (info && info.goalMinutes) || getGoalMinutes());
         updateShelfGoalBanner();
+        notifyHubSummaryChanged();
 
         if (GroveRead.ReaderView && typeof GroveRead.ReaderView.isOpen === 'function' && GroveRead.ReaderView.isOpen()) {
           if (typeof GroveRead.ReaderView.showGoalBanner === 'function') {
@@ -2256,8 +2338,14 @@
     bindEvents();
     wireModules();
 
-    await reloadLibrary();
-    refreshSyncModalUI();
+    try {
+      await reloadLibrary();
+      refreshSyncModalUI();
+    } finally {
+      appReady = true;
+      if (resolveAppReady) resolveAppReady();
+      notifyHubSummaryChanged();
+    }
 
     // Non-blocking initial sync if Gist is already configured
     if (GroveRead.GistSync && GroveRead.GistSync.isConfigured()) {
@@ -2267,6 +2355,11 @@
 
   GroveRead.App = {
     init,
+    isReady: () => appReady,
+    whenReady: () => appReadyPromise,
+    getTodaySummary,
+    refreshReadingLogs,
+    refreshSyncModalUI,
     reloadLibrary,
     renderShelf,
     refreshTodayRing,
@@ -2277,6 +2370,7 @@
     closeModal,
     openGroveDayModal,
     openSyncModal,
+    openPrivateRepoSync: () => openSyncModal('repo'),
     openStatsModal,
     openGuideModal,
     showToast,

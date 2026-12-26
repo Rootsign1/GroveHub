@@ -1,11 +1,14 @@
 (function () {
-  const GroveRead = (window.GroveRead = window.GroveRead || {});
+  'use strict';
 
+  const GroveFit = (window.GroveFit = window.GroveFit || {});
+
+  // Hardcoded GitHub API origin only — never allow URL query overrides or relays.
   const GITHUB_API_BASE = 'https://api.github.com';
-  const CONFIG_KEY = 'groveread_gist_sync_config_v1';
-  const GIST_FILENAME = 'groveread-library-sync.json';
-  const GIST_DESCRIPTION = 'GroveRead (栖页) 个人阅读进度与笔记私有同步（请保持私密，勿改为公开）';
-  const E2EE_FORMAT_TAG = 'groveread-e2ee-v1';
+  const CONFIG_KEY = 'grovefit_gist_sync_config_v1';
+  const GIST_FILENAME = 'grovefit-workout-sync.json';
+  const GIST_DESCRIPTION = 'GroveFit (燃林) 个人健身记录私有同步（请保持私密，勿改为公开）';
+  const E2EE_FORMAT_TAG = 'grovefit-e2ee-v1';
   const DEBOUNCE_MS = 1600;
   const MAX_DISCOVERY_PAGES = 5;
 
@@ -26,9 +29,16 @@
     };
   }
 
-  function didLibraryChange(beforeLocal, mergedPayload) {
+  function didWorkoutDataChange(beforeLocal, mergedPayload) {
     if (!beforeLocal || !mergedPayload) return true;
-    const keys = ['books', 'bookmarks', 'highlights', 'readingLogs', 'settings'];
+    const keys = [
+      'profile',
+      'settings',
+      'workoutLogs',
+      'customExercises',
+      'deletedLogs',
+      'deletedExercises'
+    ];
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       if (JSON.stringify(beforeLocal[k]) !== JSON.stringify(mergedPayload[k])) {
@@ -44,13 +54,15 @@
       this.status = this.isConfigured() ? 'idle' : 'disconnected';
       this.lastError = '';
       this.isSyncing = false;
+      this._isApplyingMerge = false;
       this.pendingResync = false;
       this.debounceTimer = null;
       this.listeners = new Set();
 
       if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('online', () => {
-          if (this.isConfigured() && this.status === 'offline') {
+          if (this.isConfigured() && (this.status === 'offline' || this.pendingResync)) {
+            this.pendingResync = false;
             this.scheduleSync();
           }
         });
@@ -71,7 +83,7 @@
       try {
         localStorage.setItem(CONFIG_KEY, JSON.stringify(this.config));
       } catch (e) {
-        console.warn('[GroveRead GistSync] Failed to save config:', e);
+        console.warn('[GroveFit GistSync] Failed to save config:', e);
       }
     }
 
@@ -87,17 +99,21 @@
       return (this.config && this.config.token ? this.config.token : '').trim();
     }
 
-    getState() {
+    getStatus() {
       return {
         configured: this.isConfigured(),
         status: this.status,
         lastError: this.lastError,
+        lastSyncedAt: this.config.lastSyncedAt || '',
         username: this.config.username || '',
         gistId: this.config.gistId || '',
         gistUrl: this.config.gistUrl || '',
-        encrypted: !!(this.config.passphrase && this.config.passphrase.length > 0),
-        lastSyncedAt: this.config.lastSyncedAt || ''
+        encrypted: !!(this.config.passphrase && this.config.passphrase.length > 0)
       };
+    }
+
+    getState() {
+      return this.getStatus();
     }
 
     onStatusChange(fn) {
@@ -107,17 +123,17 @@
     }
 
     _emit(extra) {
-      const state = Object.assign(this.getState(), extra || {});
+      const state = Object.assign(this.getStatus(), extra || {});
       this.listeners.forEach((fn) => {
         try { fn(state); } catch (e) {}
       });
     }
 
-    async _ghFetch(path, options) {
+    async _ghFetch(path, options, overrideToken) {
       if (typeof path !== 'string' || !path.startsWith('/')) {
         throw new Error('非法的 GitHub API 路径。');
       }
-      const token = (this.config.token || '').trim();
+      const token = (overrideToken !== undefined ? overrideToken : (this.config.token || '')).trim();
       const url = `${GITHUB_API_BASE}${path}`;
       const headers = Object.assign({
         'Authorization': `Bearer ${token}`,
@@ -184,20 +200,94 @@
       return file.content || '';
     }
 
-    async connect({ token, passphrase }) {
+    /**
+     * Validates token via GET https://api.github.com/user, saves config locally,
+     * discovers existing grovefit-workout-sync.json (up to 5 pages), merges bidirectionally,
+     * creates a Secret Gist if none found or PATCHes existing.
+     */
+    async connect({ token, passphrase } = {}) {
       const cleanToken = (token || '').trim();
+      const cleanPassphrase = (passphrase || '').trim();
       if (!cleanToken) {
         throw new Error('请先粘贴你的 GitHub 个人同步密钥（Personal Access Token）。');
       }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new Error('当前处于离线状态，请联网后再连接云同步。');
+      }
+      if (this.isSyncing) {
+        throw new Error('正在同步中，请稍候再试。');
+      }
+
+      this.status = 'syncing';
+      this.lastError = '';
+      this._emit({ dataChanged: false, reason: 'connect' });
+
+      let verifiedUser;
+      try {
+        verifiedUser = await this._ghFetch('/user', { method: 'GET' }, cleanToken);
+      } catch (err) {
+        this.status = this.isConfigured() ? 'error' : 'disconnected';
+        this.lastError = (err && err.message) || '验证 GitHub 密钥失败，请检查后重试。';
+        this._emit({ dataChanged: false, reason: 'connect' });
+        throw err;
+      }
+
+      const verifiedUsername = (verifiedUser && verifiedUser.login) || '';
+      const prevToken = (this.config.token || '').trim();
+
       this.config.token = cleanToken;
-      this.config.passphrase = (passphrase || '').trim();
-      // Reset gistId on fresh connect so we cleanly auto-discover the account's existing Gist
-      this.config.gistId = '';
-      this.config.gistUrl = '';
-      this.config.username = '';
+      this.config.passphrase = cleanPassphrase;
+      this.config.username = verifiedUsername;
+      if (cleanToken !== prevToken) {
+        this.config.gistId = '';
+        this.config.gistUrl = '';
+      }
       this._saveConfig();
 
-      return await this.syncNow('manual');
+      const result = await this.syncNow('manual');
+      return {
+        username: (result && result.username) || this.config.username || verifiedUsername,
+        gistId: (result && result.gistId) || this.config.gistId || '',
+        gistUrl: (result && result.gistUrl) || this.config.gistUrl || '',
+        merged: Boolean(result && result.merged),
+        created: Boolean(result && result.created)
+      };
+    }
+
+    /**
+     * Called by parent GroveHub unified Sync Center.
+     * Preserves existing gistId/gistUrl/username/lastSyncedAt when token matches;
+     * clears gistId when token changes; disconnects cleanly when token is empty.
+     */
+    applySharedConfig({ token, passphrase } = {}) {
+      const cleanToken = (token || '').trim();
+      if (!cleanToken) {
+        this.disconnect();
+        return this.getStatus();
+      }
+
+      const prevToken = (this.config && this.config.token ? this.config.token : '').trim();
+      const nextPassphrase = passphrase !== undefined
+        ? String(passphrase || '').trim()
+        : (this.config.passphrase || '').trim();
+
+      if (cleanToken === prevToken) {
+        this.config.token = cleanToken;
+        this.config.passphrase = nextPassphrase;
+      } else {
+        this.config = Object.assign(defaultConfig(), {
+          token: cleanToken,
+          passphrase: nextPassphrase
+        });
+      }
+
+      this._saveConfig();
+      if (!this.isSyncing) {
+        this.status = 'idle';
+        this.lastError = '';
+      }
+      this._emit({ dataChanged: false, reason: 'shared-config' });
+      return this.getStatus();
     }
 
     disconnect() {
@@ -216,6 +306,7 @@
       clearTimeout(this.debounceTimer);
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         this.status = 'offline';
+        this.pendingResync = true;
         this.lastError = '当前处于离线状态，数据已安全保存在本地，联网后会自动同步。';
         this._emit({ dataChanged: false });
         return;
@@ -230,6 +321,7 @@
 
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         this.status = 'offline';
+        this.pendingResync = true;
         this.lastError = '当前处于离线状态，数据已安全保存在本地，联网后会自动同步。';
         this._emit({ dataChanged: false, reason });
         return null;
@@ -240,8 +332,8 @@
         return null;
       }
 
-      if (!GroveRead.Storage || !GroveRead.Crypto) {
-        throw new Error('栖页本地存储或加密模块尚未初始化，请刷新页面后重试。');
+      if (!GroveFit.Storage || !GroveFit.Crypto) {
+        throw new Error('燃林本地存储或加密模块尚未初始化，请刷新页面后重试。');
       }
 
       this.isSyncing = true;
@@ -255,7 +347,12 @@
         // 1. Try known gistId first
         if (this.config.gistId) {
           try {
-            remoteGist = await this._ghFetch(`/gists/${encodeURIComponent(this.config.gistId)}`, { method: 'GET' });
+            const candidate = await this._ghFetch(`/gists/${encodeURIComponent(this.config.gistId)}`, { method: 'GET' });
+            if (candidate && candidate.files && candidate.files[GIST_FILENAME]) {
+              remoteGist = candidate;
+            } else {
+              this.config.gistId = '';
+            }
           } catch (err) {
             if (err && err.code === 404) {
               this.config.gistId = '';
@@ -266,7 +363,7 @@
           }
         }
 
-        // 2. Auto-discover existing GroveRead Gist across account
+        // 2. Auto-discover existing GroveFit Secret Gist across up to 5 pages
         if (!remoteGist) {
           const summaryGist = await this._findExistingGist();
           if (summaryGist && summaryGist.id) {
@@ -276,20 +373,29 @@
 
         let mergedPayload;
         let dataChanged = false;
+        let merged = false;
+        let created = false;
 
         if (remoteGist) {
-          const beforeLocal = await GroveRead.Storage.exportSyncPayload();
+          const beforeLocal = await GroveFit.Storage.exportSyncPayload();
           const rawText = await this._readGistContent(remoteGist);
-          const remotePayload = await GroveRead.Crypto.decryptJson(
+          const remotePayload = await GroveFit.Crypto.decryptJson(
             rawText,
             this.config.passphrase,
             E2EE_FORMAT_TAG
           );
 
-          mergedPayload = await GroveRead.Storage.mergeRemoteSyncPayload(remotePayload);
-          dataChanged = didLibraryChange(beforeLocal, mergedPayload);
+          this._isApplyingMerge = true;
+          try {
+            mergedPayload = await GroveFit.Storage.mergeRemoteSyncPayload(remotePayload);
+          } finally {
+            this._isApplyingMerge = false;
+          }
 
-          const encoded = await GroveRead.Crypto.encryptJson(
+          dataChanged = didWorkoutDataChange(beforeLocal, mergedPayload);
+          merged = true;
+
+          const encoded = await GroveFit.Crypto.encryptJson(
             mergedPayload,
             this.config.passphrase,
             E2EE_FORMAT_TAG
@@ -311,13 +417,13 @@
             || this.config.username;
         } else {
           // Brand-new Secret Gist (public: false) for first-time setup
-          mergedPayload = await GroveRead.Storage.exportSyncPayload();
-          const encoded = await GroveRead.Crypto.encryptJson(
+          mergedPayload = await GroveFit.Storage.exportSyncPayload();
+          const encoded = await GroveFit.Crypto.encryptJson(
             mergedPayload,
             this.config.passphrase,
             E2EE_FORMAT_TAG
           );
-          const created = await this._ghFetch('/gists', {
+          const createdGist = await this._ghFetch('/gists', {
             method: 'POST',
             body: JSON.stringify({
               description: GIST_DESCRIPTION,
@@ -328,17 +434,28 @@
             })
           });
 
-          this.config.gistId = created.id;
-          this.config.gistUrl = created.html_url || '';
-          this.config.username = (created.owner && created.owner.login) || '';
+          created = true;
+          this.config.gistId = createdGist.id;
+          this.config.gistUrl = createdGist.html_url || '';
+          this.config.username = (createdGist.owner && createdGist.owner.login) || this.config.username || '';
         }
 
         this.config.lastSyncedAt = new Date().toISOString();
         this._saveConfig();
         this.status = 'synced';
         this.lastError = '';
-        this._emit({ dataChanged, reason });
-        return { mergedPayload, dataChanged };
+        this._emit({ dataChanged, merged, created, reason });
+
+        return {
+          username: this.config.username,
+          gistId: this.config.gistId,
+          gistUrl: this.config.gistUrl,
+          merged,
+          created,
+          mergedPayload,
+          dataChanged,
+          lastSyncedAt: this.config.lastSyncedAt
+        };
       } catch (err) {
         this.status = 'error';
         this.lastError = (err && err.message) || '同步失败，请稍后重试。';
@@ -354,8 +471,22 @@
     }
   }
 
-  GroveRead.GistSync = new GitHubGistSyncAdapter();
-  if (GroveRead.Storage && typeof GroveRead.Storage.registerCloudSyncAdapter === 'function') {
-    GroveRead.Storage.registerCloudSyncAdapter(GroveRead.GistSync);
+  GroveFit.GistSync = new GitHubGistSyncAdapter();
+
+  if (GroveFit.Storage) {
+    if (typeof GroveFit.Storage.registerCloudSyncAdapter === 'function') {
+      GroveFit.Storage.registerCloudSyncAdapter(GroveFit.GistSync);
+    }
+    if (typeof GroveFit.Storage.onChange === 'function') {
+      GroveFit.Storage.onChange((evt) => {
+        if (GroveFit.GistSync._isApplyingMerge) return;
+        if (evt && (evt.source === 'sync' || evt.source === 'remote' || evt.source === 'merge')) {
+          return;
+        }
+        if (GroveFit.GistSync.isConfigured()) {
+          GroveFit.GistSync.scheduleSync();
+        }
+      });
+    }
   }
 })();

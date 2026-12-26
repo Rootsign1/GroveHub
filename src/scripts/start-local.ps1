@@ -3,6 +3,15 @@
   [switch]$NoBrowser
 )
 
+try {
+  [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+  [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+  $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+} catch {}
+try {
+  $Host.UI.RawUI.WindowTitle = "森间 · GroveHub 本地服务"
+} catch {}
+
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Root = (Resolve-Path (Join-Path $ScriptDir "..\..")).Path
 $RootWithSep = $Root.TrimEnd('\') + '\'
@@ -22,9 +31,18 @@ try {
   Write-Host "端口 $Port 已被占用或启动失败，尝试使用备用端口 8789..." -ForegroundColor Yellow
   $Port = 8789
   $LocalPrefix = "http://localhost:$Port/"
-  $Listener = New-Object System.Net.HttpListener -ErrorAction Stop
-  $Listener.Prefixes.Add($LocalPrefix)
-  $Listener.Start()
+  try {
+    $Listener = New-Object System.Net.HttpListener -ErrorAction Stop
+    $Listener.Prefixes.Add($LocalPrefix)
+    $Listener.Start()
+  } catch {
+    if ($Listener) {
+      try { $Listener.Close() } catch {}
+      $Listener = $null
+    }
+    Write-Host "备用端口 $Port 启动失败：$($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+  }
 }
 
 $MimeTypes = @{
@@ -42,11 +60,11 @@ $MimeTypes = @{
 }
 
 Write-Host ""
-Write-Host "==============================================" -ForegroundColor Green
-Write-Host "  栖页 (GroveRead) 本地阅读服务已启动！" -ForegroundColor Green
+Write-Host "========================================================" -ForegroundColor Green
+Write-Host "  森间 · GroveHub（森屿 × 燃林 × 栖页）本地服务已启动！" -ForegroundColor Green
 Write-Host "  访问地址: $LocalPrefix" -ForegroundColor Cyan
-Write-Host "  书籍与笔记 100% 存储在浏览器本地，按 Ctrl+C 停止" -ForegroundColor Gray
-Write-Host "==============================================" -ForegroundColor Green
+Write-Host "  所有数据与书籍 100% 存储在浏览器本地，按 Ctrl+C 停止" -ForegroundColor Gray
+Write-Host "========================================================" -ForegroundColor Green
 Write-Host ""
 
 if (-not $NoBrowser) {
@@ -92,6 +110,19 @@ try {
         $Response.OutputStream.Write($Forbidden, 0, $Forbidden.Length)
         $Response.Close()
         continue
+      }
+
+      if (Test-Path $FullPath -PathType Container) {
+        $FullPath = [System.IO.Path]::GetFullPath((Join-Path $FullPath "index.html"))
+        if (-not $FullPath.StartsWith($RootWithSep, [System.StringComparison]::OrdinalIgnoreCase)) {
+          $Response.StatusCode = 403
+          $Forbidden = [System.Text.Encoding]::UTF8.GetBytes("Forbidden")
+          $Response.ContentType = "text/plain; charset=utf-8"
+          $Response.ContentLength64 = $Forbidden.Length
+          $Response.OutputStream.Write($Forbidden, 0, $Forbidden.Length)
+          $Response.Close()
+          continue
+        }
       }
 
       if (Test-Path $FullPath -PathType Leaf) {

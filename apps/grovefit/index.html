@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f1e7">
+  <title>燃林 · GroveFit — 健身动作与消耗记录</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234e805b'/%3E%3Cpath d='M33 14c6 8 13 13 13 24a14 14 0 0 1-28 0c0-6 3-11 7-15 0 4 2 7 5 8-1-6 0-12 3-17z' fill='%23fffdf8'/%3E%3Cpath d='M32 30c3 4 6 7 6 12a6 6 0 0 1-12 0c0-4 2-7 6-12z' fill='%23c86443'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="src/css/fit.css">
+</head>
+<body>
+  <div class="fit-app" id="fit-app">
+    <!-- Top Header & View Switcher -->
+    <header class="fit-header">
+      <div class="header-inner">
+        <div class="brand-badge" aria-label="燃林 GroveFit">
+          <span class="brand-logo" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+              <rect width="32" height="32" rx="9" fill="#4e805b"/>
+              <path d="M16.8 6.8c3.2 4.1 6.7 6.8 6.7 12.2a7.5 7.5 0 0 1-15 0c0-3.2 1.6-5.9 3.7-8 .1 2.2 1.2 3.8 2.8 4.4-.5-3.2 0-6.2 1.8-8.6Z" fill="#fffdf8"/>
+              <path d="M16 15.2c1.7 2.2 3.2 3.9 3.2 6.5a3.2 3.2 0 1 1-6.4 0c0-2.1 1.1-3.9 3.2-6.5Z" fill="#c86443"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-cn">燃林</span>
+            <span class="brand-en">GroveFit</span>
+          </span>
+        </div>
+
+        <nav class="view-tabs" role="tablist" aria-label="视图切换">
+          <button type="button" class="view-tab is-active" id="tab-today" data-view="today" role="tab" aria-selected="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6.5 6.5h11M6.5 17.5h11"/>
+              <rect x="3" y="8" width="3.5" height="8" rx="1"/>
+              <rect x="17.5" y="8" width="3.5" height="8" rx="1"/>
+              <line x1="6.5" y1="12" x2="17.5" y2="12"/>
+            </svg>
+            <span>今日记录</span>
+          </button>
+          <button type="button" class="view-tab" id="tab-stats" data-view="stats" role="tab" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 3v18h18"/>
+              <rect x="7" y="12" width="3" height="6" rx="1"/>
+              <rect x="12.5" y="8" width="3" height="10" rx="1"/>
+              <rect x="18" y="5" width="3" height="13" rx="1"/>
+            </svg>
+            <span>训练统计</span>
+          </button>
+        </nav>
+
+        <div class="header-actions">
+          <button type="button" class="pill-btn weight-pill" id="btn-weight-pill" title="设置体重与每日目标">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3"/>
+              <path d="M8 10a4 4 0 0 1 8 0"/>
+              <line x1="12" y1="10" x2="14.5" y2="7.5"/>
+            </svg>
+            <span id="weight-pill-text">80 kg</span>
+            <span class="pill-dot hidden" id="weight-pill-dot" aria-hidden="true"></span>
+          </button>
+
+          <button type="button" class="pill-btn groveday-pill" id="btn-sync-groveday" title="同步当日运动记录到森屿种树">
+            <span class="pill-icon" id="groveday-pill-icon" aria-hidden="true"></span>
+            <span id="groveday-pill-text">同步到森屿</span>
+          </button>
+
+          <button type="button" class="pill-btn sync-pill hidden" id="btn-standalone-sync" title="GitHub 私有 Gist 云同步">
+            <span class="status-dot" id="sync-status-dot" aria-hidden="true"></span>
+            <span>云同步</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="fit-main">
+      <!-- ==================== VIEW 1: 今日记录 ==================== -->
+      <section class="fit-view" id="view-today" aria-label="今日训练记录">
+        <!-- Date Switcher Strip -->
+        <div class="date-bar" aria-label="日期切换">
+          <button type="button" class="date-nav-btn" id="btn-date-prev" aria-label="前一天">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            <span class="date-nav-label">前一天</span>
+          </button>
+
+          <div class="date-center-wrap">
+            <button type="button" class="date-current-btn" id="btn-date-pick" title="点击选择任意日期补录或回看">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+              </svg>
+              <span id="date-display-text">今天</span>
+            </button>
+            <input type="date" id="date-native-input" class="sr-date-input" aria-label="选择日期">
+            <button type="button" class="date-today-chip hidden" id="btn-date-today">回今天</button>
+          </div>
+
+          <button type="button" class="date-nav-btn" id="btn-date-next" aria-label="后一天">
+            <span class="date-nav-label">后一天</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
+
+        <!-- Gentle First-time Weight Setup Hint -->
+        <div class="weight-banner hidden" id="weight-hint-banner" role="region" aria-label="体重设置提示">
+          <div class="weight-banner-text">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+            </svg>
+            <span>当前按默认体重 <strong>80 kg</strong> 估算消耗，确认你的真实体重后热量计算更准确。</span>
+          </div>
+          <button type="button" class="btn-soft-warm btn-xs" id="btn-weight-banner-open">确认体重</button>
+        </div>
+
+        <!-- Hero Calorie Card -->
+        <section class="hero-card" aria-label="当日消耗概览">
+          <div class="hero-top">
+            <div class="hero-kcal-block">
+              <div class="hero-label-row">
+                <span class="hero-label" id="hero-date-label">今日预估消耗</span>
+                <button type="button" class="mode-chip" id="btn-kcal-mode" title="切换显示总消耗或净活动消耗">总消耗</button>
+              </div>
+              <div class="hero-kcal-line">
+                <span class="hero-kcal-num" id="hero-kcal-num">0</span>
+                <span class="hero-kcal-unit">kcal</span>
+              </div>
+              <div class="hero-net-sub" id="hero-net-sub">净活动消耗 0 kcal</div>
+            </div>
+
+            <div class="species-badge" id="hero-species-badge" title="根据今日力量与有氧动作自动判定森屿树种">
+              <span class="species-badge-icon" id="hero-species-icon" aria-hidden="true"></span>
+              <div class="species-badge-text">
+                <span class="species-badge-name" id="hero-species-name">待记录动作</span>
+                <span class="species-badge-sub" id="hero-species-sub">同步森屿自动定树种</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Goal Progress -->
+          <div class="hero-progress-wrap">
+            <button type="button" class="hero-progress-head" id="btn-edit-goal" title="点击修改每日消耗目标">
+              <span id="hero-goal-label">每日目标 300 kcal</span>
+              <span class="hero-goal-pct" id="hero-goal-pct">0%</span>
+            </button>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hero-goal-track">
+              <div class="progress-fill" id="hero-goal-bar" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <!-- Key Metric Tiles -->
+          <div class="hero-metrics">
+            <div class="metric-tile">
+              <span class="metric-label">总组数</span>
+              <strong class="metric-val" id="hero-sets-num">0 组</strong>
+              <span class="metric-sub" id="hero-items-sub">0 个动作</span>
+            </div>
+
+            <button type="button" class="metric-tile is-interactive" id="btn-edit-duration" title="点击手动微调当日训练总时长">
+              <span class="metric-label">
+                <span>预估时长</span>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              </span>
+              <strong class="metric-val" id="hero-duration-num">0 分钟</strong>
+              <span class="metric-sub" id="hero-duration-sub">自动估算 · 可点击微调</span>
+            </button>
+
+            <button type="button" class="metric-tile is-interactive" id="btn-hero-sync-tile" title="查看或同步至森屿">
+              <span class="metric-label">森屿联动</span>
+              <strong class="metric-val" id="hero-sync-state">未同步</strong>
+              <span class="metric-sub" id="hero-sync-sub">满 20 分钟长成大树</span>
+            </button>
+          </div>
+
+          <!-- Primary CTA Row -->
+          <div class="hero-cta-row">
+            <button type="button" class="btn-primary hero-add-btn" id="btn-add-exercise">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>添加训练动作</span>
+            </button>
+            <button type="button" class="btn-warm hero-sync-btn hidden" id="btn-hero-groveday">
+              <span class="btn-svg-slot" id="hero-groveday-btn-icon" aria-hidden="true"></span>
+              <span id="hero-groveday-btn-text">同步到森屿</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Workout List Section -->
+        <section class="workout-section" aria-label="已记录动作">
+          <div class="section-head hidden" id="workout-list-head">
+            <div class="section-title-wrap">
+              <h2 class="section-title" id="workout-list-title">今日动作清单</h2>
+              <span class="count-badge" id="workout-count-badge">0</span>
+            </div>
+            <button type="button" class="btn-ghost btn-xs" id="btn-add-more">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>继续添加</span>
+            </button>
+          </div>
+
+          <!-- Serene Empty State (zero fake logs) -->
+          <div class="empty-card" id="workout-empty">
+            <div class="empty-art" aria-hidden="true">
+              <svg width="88" height="68" viewBox="0 0 88 68" fill="none">
+                <circle cx="62" cy="18" r="11" fill="#fbece6"/>
+                <circle cx="62" cy="18" r="6" fill="#e0ad38" fill-opacity="0.45"/>
+                <path d="M12 56c16-4 48-4 64 0" stroke="#4e805b" stroke-opacity="0.24" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M36 53V36" stroke="#6f533a" stroke-width="2.6" stroke-linecap="round"/>
+                <circle cx="36" cy="28" r="12" fill="#57874b" fill-opacity="0.22"/>
+                <circle cx="31" cy="31" r="8" fill="#4e805b" fill-opacity="0.28"/>
+                <circle cx="42" cy="30" r="7.5" fill="#427c55" fill-opacity="0.22"/>
+                <path d="M56 54V42" stroke="#6f533a" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M56 26l9 16H47l9-16Z" fill="#c86443" fill-opacity="0.25"/>
+              </svg>
+            </div>
+            <h3 class="empty-title" id="empty-title">今天还没有训练记录</h3>
+            <p class="empty-desc">记下完成的组数或有氧时长，燃林将结合体重与科学 METs 实时为你估算热量，并可一键同步到森屿种树。</p>
+            <button type="button" class="btn-primary" id="btn-empty-add">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>添加训练动作</span>
+            </button>
+            <div class="empty-shortcuts" aria-label="快捷分类入口">
+              <span class="shortcuts-label">快速按部位选择：</span>
+              <button type="button" class="shortcut-chip" data-quick-muscle="chest">胸部</button>
+              <button type="button" class="shortcut-chip" data-quick-muscle="back">背部</button>
+              <button type="button" class="shortcut-chip" data-quick-muscle="legs">腿臀</button>
+              <button type="button" class="shortcut-chip" data-quick-muscle="cardio">有氧 / HIIT</button>
+            </div>
+          </div>
+
+          <!-- Logged Exercise Cards -->
+          <div class="workout-list" id="workout-list"></div>
+        </section>
+      </section>
+
+      <!-- ==================== VIEW 2: 训练统计 ==================== -->
+      <section class="fit-view hidden" id="view-stats" aria-label="训练统计">
+        <!-- 4 KPI Cards -->
+        <div class="stats-kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">累计训练天数</span>
+            <strong class="kpi-value" id="kpi-days">0 <small>天</small></strong>
+            <span class="kpi-sub" id="kpi-total-kcal">累计消耗 0 kcal</span>
+          </div>
+          <div class="kpi-card is-warm">
+            <span class="kpi-label">本月预估消耗</span>
+            <strong class="kpi-value" id="kpi-month-kcal">0 <small>kcal</small></strong>
+            <span class="kpi-sub" id="kpi-month-workouts">本月 0 次训练</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">本月总组数</span>
+            <strong class="kpi-value" id="kpi-month-sets">0 <small>组</small></strong>
+            <span class="kpi-sub" id="kpi-avg-kcal">均次消耗 0 kcal</span>
+          </div>
+          <div class="kpi-card is-forest">
+            <span class="kpi-label">活跃连续</span>
+            <strong class="kpi-value" id="kpi-streak">0 <small>周</small></strong>
+            <span class="kpi-sub" id="kpi-streak-sub">保持温和节奏</span>
+          </div>
+        </div>
+
+        <!-- Month Calendar Heatmap -->
+        <article class="stats-card">
+          <div class="stats-card-head">
+            <div>
+              <h2 class="stats-card-title">训练日历热力图</h2>
+              <p class="stats-card-sub">点击任意日期可跳转查看或补录当日训练</p>
+            </div>
+            <div class="month-nav">
+              <button type="button" class="icon-btn" id="btn-cal-prev" aria-label="上个月">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <span class="month-nav-label" id="cal-month-label">2026年12月</span>
+              <button type="button" class="icon-btn" id="btn-cal-next" aria-label="下个月">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="calendar-weekdays" aria-hidden="true">
+            <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+          </div>
+          <div class="heatmap-grid" id="heatmap-grid" role="grid" aria-label="月度训练热力图"></div>
+
+          <div class="heatmap-legend">
+            <div class="legend-scale">
+              <span>少</span>
+              <span class="legend-cell lv-0"></span>
+              <span class="legend-cell lv-1"></span>
+              <span class="legend-cell lv-2"></span>
+              <span class="legend-cell lv-3"></span>
+              <span class="legend-cell lv-4"></span>
+              <span>多</span>
+            </div>
+            <div class="legend-species">
+              <span><i class="sp-dot sp-strength"></i>橡树·无氧</span>
+              <span><i class="sp-dot sp-cardio"></i>苍松·有氧</span>
+              <span><i class="sp-dot sp-mixed"></i>红枫·混合</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- 14-Day Calorie Trend SVG Bar Chart -->
+        <article class="stats-card">
+          <div class="stats-card-head">
+            <div>
+              <h2 class="stats-card-title">近 14 天每日消耗趋势</h2>
+              <p class="stats-card-sub">单位：kcal · 虚线为每日消耗目标</p>
+            </div>
+            <div class="trend-tooltip" id="trend-tooltip">点击或悬停柱条查看详情</div>
+          </div>
+          <div class="trend-chart-wrap" id="trend-chart-wrap"></div>
+        </article>
+
+        <!-- 30-Day Muscle Group Distribution -->
+        <article class="stats-card">
+          <div class="stats-card-head">
+            <div>
+              <h2 class="stats-card-title">近 30 天部位训练分布</h2>
+              <p class="stats-card-sub">按各肌群与有氧记录统计占比</p>
+            </div>
+            <div class="mini-seg" role="group" aria-label="排序维度">
+              <button type="button" class="mini-seg-btn is-active" id="btn-dist-sets" data-dist-by="sets">按组数</button>
+              <button type="button" class="mini-seg-btn" id="btn-dist-kcal" data-dist-by="kcal">按消耗</button>
+            </div>
+          </div>
+          <div class="muscle-dist-list" id="muscle-dist-list"></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODAL 1: 快速动作选择器 ==================== -->
+  <div class="modal-backdrop hidden" id="modal-picker" role="dialog" aria-modal="true" aria-labelledby="picker-modal-title">
+    <div class="modal-sheet modal-sheet-lg">
+      <!-- Pane A: Browse & Search -->
+      <div class="picker-pane" id="picker-browse-pane">
+        <div class="modal-head">
+          <h2 class="modal-title" id="picker-modal-title">添加训练动作</h2>
+          <div class="modal-head-actions">
+            <button type="button" class="btn-soft-forest btn-xs" id="btn-open-custom-ex">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>自定义动作</span>
+            </button>
+            <button type="button" class="icon-btn modal-close" data-close-modal="modal-picker" aria-label="关闭">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="picker-search-wrap">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input type="search" id="picker-search" class="picker-search-input" placeholder="搜索动作名、别名或拼音首字母（如 卧推 / wt / 跑步）" autocomplete="off">
+          <button type="button" class="search-clear-btn hidden" id="btn-picker-clear" aria-label="清空搜索">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="filter-bar" id="picker-filter-bar" role="tablist" aria-label="部位筛选"></div>
+
+        <div class="picker-list" id="picker-list"></div>
+      </div>
+
+      <!-- Pane B: Quick Configure & Live Calorie Preview -->
+      <div class="picker-pane hidden" id="picker-config-pane">
+        <div class="modal-head">
+          <button type="button" class="btn-ghost btn-xs" id="btn-picker-back">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>返回动作库</span>
+          </button>
+          <button type="button" class="icon-btn modal-close" data-close-modal="modal-picker" aria-label="关闭">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="cfg-body">
+          <div class="cfg-ex-head">
+            <h3 class="cfg-ex-name" id="cfg-ex-name">动作名称</h3>
+            <div class="cfg-ex-meta" id="cfg-ex-meta"></div>
+            <p class="cfg-ex-tip hidden" id="cfg-ex-tip"></p>
+          </div>
+
+          <div class="cfg-last-hint hidden" id="cfg-last-hint"></div>
+
+          <div class="cfg-fields" id="cfg-fields"></div>
+
+          <!-- Live Calorie Preview -->
+          <div class="cfg-preview-card">
+            <div class="cfg-preview-main">
+              <span class="cfg-preview-label">本次预估消耗</span>
+              <strong class="cfg-preview-kcal"><span id="cfg-preview-kcal">0</span> <small>kcal</small></strong>
+            </div>
+            <div class="cfg-preview-detail" id="cfg-preview-detail">计算中...</div>
+          </div>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn-ghost" id="btn-picker-back-foot">重新选择</button>
+          <button type="button" class="btn-primary" id="btn-picker-confirm">加入今日训练</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: 自定义动作 ==================== -->
+  <div class="modal-backdrop hidden" id="modal-custom-ex" role="dialog" aria-modal="true" aria-labelledby="custom-ex-title">
+    <div class="modal-sheet modal-sheet-md">
+      <div class="modal-head">
+        <h2 class="modal-title" id="custom-ex-title">新增自定义动作</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-custom-ex" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <form class="modal-body form-stack" id="form-custom-ex">
+        <input type="hidden" id="cx-id" value="">
+
+        <div class="form-group">
+          <label class="form-label" for="cx-name">动作名称 *</label>
+          <input type="text" id="cx-name" class="form-input" placeholder="例如：壶铃摆荡、爬楼机、药球砸地" maxlength="32" required>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="cx-muscle">肌群 / 分类</label>
+            <select id="cx-muscle" class="form-select"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cx-type">训练类型（影响森屿树种）</label>
+            <select id="cx-type" class="form-select">
+              <option value="strength">力量 / 无氧（橡树）</option>
+              <option value="cardio">有氧 / HIIT（苍松）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="cx-load-type">记录方式</label>
+            <select id="cx-load-type" class="form-select">
+              <option value="weighted">负重器械 / 自由重量（组×次×kg）</option>
+              <option value="bodyweight">自重训练（组×次）</option>
+              <option value="timed">静态计时（组×秒）</option>
+              <option value="cardio">有氧持续时长（分钟）</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cx-intensity">参考强度预设</label>
+            <select id="cx-intensity" class="form-select">
+              <option value="light">轻松</option>
+              <option value="moderate" selected>中等</option>
+              <option value="vigorous">较高</option>
+              <option value="max">极高</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="met-hint-strip" id="cx-met-preview">自动匹配科学代谢当量：约 5.0 METs</div>
+
+        <div class="form-row-3" id="cx-strength-defaults">
+          <div class="form-group">
+            <label class="form-label" for="cx-default-reps">默认次数/组</label>
+            <input type="number" id="cx-default-reps" class="form-input" min="1" max="200" value="12">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cx-default-load">默认负重 (kg)</label>
+            <input type="number" id="cx-default-load" class="form-input" min="0" max="400" step="0.5" value="20">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cx-default-rest">组间休息 (秒)</label>
+            <input type="number" id="cx-default-rest" class="form-input" min="0" max="600" step="5" value="60">
+          </div>
+        </div>
+
+        <div class="form-group hidden" id="cx-cardio-defaults">
+          <label class="form-label" for="cx-default-duration">默认单次时长 (分钟)</label>
+          <input type="number" id="cx-default-duration" class="form-input" min="1" max="300" value="20">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="cx-custom-kcal">手动指定每组固定消耗 (kcal/组，可选)</label>
+          <input type="number" id="cx-custom-kcal" class="form-input" min="0" max="500" step="1" placeholder="留空则按体重与 METs 科学公式自动计算">
+        </div>
+
+        <div class="modal-foot modal-foot-between">
+          <button type="button" class="btn-danger-ghost hidden" id="btn-cx-delete">删除动作</button>
+          <div class="modal-foot-right">
+            <button type="button" class="btn-ghost" data-close-modal="modal-custom-ex">取消</button>
+            <button type="submit" class="btn-primary" id="btn-cx-save">保存动作</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: 身体参数与设置 ==================== -->
+  <div class="modal-backdrop hidden" id="modal-profile" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="modal-head">
+        <h2 class="modal-title" id="profile-modal-title">身体参数与目标</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-profile" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <form class="modal-body form-stack" id="form-profile">
+        <div class="form-group">
+          <label class="form-label" for="pf-weight">当前体重 (kg)</label>
+          <div class="stepper-input-row">
+            <button type="button" class="step-btn" id="pf-weight-minus" aria-label="减少 1 kg">-1</button>
+            <input type="number" id="pf-weight" class="form-input text-center" min="30" max="200" step="0.5" value="80" required>
+            <button type="button" class="step-btn" id="pf-weight-plus" aria-label="增加 1 kg">+1</button>
+          </div>
+          <p class="form-hint">基于 ACSM 标准公式：kcal = MET × 3.5 × 体重(kg) / 200 × 分钟</p>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="pf-height">身高 (cm)</label>
+          <input type="number" id="pf-height" class="form-input" min="100" max="240" step="1" value="180" placeholder="180">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="pf-goal">每日消耗目标 (kcal)</label>
+          <input type="number" id="pf-goal" class="form-input" min="50" max="3000" step="10" value="300" required>
+          <div class="quick-chips" id="pf-goal-presets">
+            <button type="button" class="chip-btn" data-goal-preset="200">200 kcal</button>
+            <button type="button" class="chip-btn" data-goal-preset="300">300 kcal</button>
+            <button type="button" class="chip-btn" data-goal-preset="400">400 kcal</button>
+            <button type="button" class="chip-btn" data-goal-preset="500">500 kcal</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <span class="form-label">主数字热量口径</span>
+          <div class="radio-card-row">
+            <label class="radio-card">
+              <input type="radio" name="pf-kcal-mode" value="total" checked>
+              <span class="radio-card-box">
+                <strong>总消耗（推荐）</strong>
+                <small>与运动手表常见口径一致</small>
+              </span>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="pf-kcal-mode" value="net">
+              <span class="radio-card-box">
+                <strong>净活动消耗</strong>
+                <small>已扣除静息基础代谢 1 MET</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <label class="check-row hidden" id="pf-recalc-row">
+          <input type="checkbox" id="pf-recalc-today" checked>
+          <span>同时按新体重重新计算当前所选日期的消耗</span>
+        </label>
+
+        <div class="backup-section">
+          <span class="form-label">本地数据备份（JSON）</span>
+          <div class="backup-actions">
+            <button type="button" class="btn-ghost btn-xs" id="btn-export-json">导出备份</button>
+            <button type="button" class="btn-ghost btn-xs" id="btn-import-json">导入合并</button>
+            <input type="file" id="input-import-json" accept="application/json,.json" class="hidden">
+          </div>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn-ghost" data-close-modal="modal-profile">取消</button>
+          <button type="submit" class="btn-primary">保存设置</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 4: 手动微调训练时长 ==================== -->
+  <div class="modal-backdrop hidden" id="modal-duration" role="dialog" aria-modal="true" aria-labelledby="duration-modal-title">
+    <div class="modal-sheet modal-sheet-xs">
+      <div class="modal-head">
+        <h2 class="modal-title" id="duration-modal-title">微调当日训练时长</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-duration" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body form-stack">
+        <p class="form-hint" id="dur-auto-hint">系统根据动作组数与休息估算：0 分钟</p>
+        <div class="stepper-input-row">
+          <button type="button" class="step-btn" id="dur-minus">-5</button>
+          <input type="number" id="dur-input" class="form-input text-center" min="1" max="480" value="30">
+          <button type="button" class="step-btn" id="dur-plus">+5</button>
+        </div>
+        <p class="form-hint">用于修正实际热身/拉伸时间，并作为同步到森屿的默认运动分钟数。</p>
+      </div>
+
+      <div class="modal-foot modal-foot-between">
+        <button type="button" class="btn-ghost btn-xs" id="btn-dur-reset">恢复自动估算</button>
+        <div class="modal-foot-right">
+          <button type="button" class="btn-ghost" data-close-modal="modal-duration">取消</button>
+          <button type="button" class="btn-primary" id="btn-dur-save">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 5: 同步到森屿预览确认 ==================== -->
+  <div class="modal-backdrop hidden" id="modal-groveday" role="dialog" aria-modal="true" aria-labelledby="gd-modal-title">
+    <div class="modal-sheet modal-sheet-md">
+      <div class="modal-head">
+        <div class="gd-head-title">
+          <h2 class="modal-title" id="gd-modal-title">同步到森屿种树</h2>
+          <span class="gd-mode-badge hidden" id="gd-mode-badge">森间直连</span>
+        </div>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-groveday" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <!-- Loading Pane -->
+      <div class="modal-body gd-loading-pane hidden" id="gd-loading">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>正在读取森屿当日记录，确保无损合并...</p>
+      </div>
+
+      <!-- Error / Standalone Bridge Setup Pane -->
+      <div class="modal-body form-stack hidden" id="gd-config-pane">
+        <div class="alert-box is-warm" id="gd-error-msg">尚未连接到森屿云端同步。</div>
+        <div class="standalone-bridge-form" id="gd-standalone-fields">
+          <p class="form-hint">独立打开燃林时，可通过你的 GitHub 私有 Gist 连接森屿（与森屿共用同一个账号 Token 即可）。</p>
+          <label class="check-row">
+            <input type="checkbox" id="gd-reuse-token" checked>
+            <span>复用燃林已保存的 GitHub Token</span>
+          </label>
+          <div class="form-group hidden" id="gd-custom-token-wrap">
+            <label class="form-label" for="gd-token-input">GitHub Token（需包含 gist 权限）</label>
+            <input type="password" id="gd-token-input" class="form-input" placeholder="ghp_... 或 github_pat_...">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gd-passphrase-input">森屿端到端加密暗号（若森屿未设则留空）</label>
+            <input type="password" id="gd-passphrase-input" class="form-input" placeholder="选填，仅保存在本地浏览器">
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn-ghost" data-close-modal="modal-groveday">关闭</button>
+            <button type="button" class="btn-primary" id="btn-gd-retry-preview">保存并重新读取森屿</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Preview & Confirm Pane -->
+      <div class="modal-body form-stack hidden" id="gd-preview-pane">
+        <div class="gd-summary-strip">
+          <div class="gd-summary-item">
+            <span class="gd-summary-label">同步日期</span>
+            <strong id="gd-date">2026年12月26日</strong>
+          </div>
+          <div class="gd-summary-item">
+            <span class="gd-summary-label">当日燃林记录</span>
+            <strong id="gd-workout-brief">0 组 · 0 kcal</strong>
+          </div>
+        </div>
+
+        <div class="alert-box is-forest hidden" id="gd-existing-notice"></div>
+
+        <!-- Tree Species Selector -->
+        <div class="form-group">
+          <span class="form-label">选择森屿树种（已按训练类型自动判定，可手动调整）</span>
+          <div class="species-picker" id="gd-species-group" role="radiogroup" aria-label="森屿树种">
+            <button type="button" class="species-option" data-subtag="strength" role="radio" aria-checked="false">
+              <span class="species-opt-auto hidden">自动判定</span>
+              <span class="species-opt-icon" data-species-svg="oak" aria-hidden="true"></span>
+              <strong class="species-opt-name">橡树</strong>
+              <small class="species-opt-tag">无氧 · 力量</small>
+            </button>
+            <button type="button" class="species-option" data-subtag="cardio" role="radio" aria-checked="false">
+              <span class="species-opt-auto hidden">自动判定</span>
+              <span class="species-opt-icon" data-species-svg="pine" aria-hidden="true"></span>
+              <strong class="species-opt-name">苍松</strong>
+              <small class="species-opt-tag">有氧 · 耐力</small>
+            </button>
+            <button type="button" class="species-option" data-subtag="mixed" role="radio" aria-checked="false">
+              <span class="species-opt-auto hidden">自动判定</span>
+              <span class="species-opt-icon" data-species-svg="maple" aria-hidden="true"></span>
+              <strong class="species-opt-name">红枫</strong>
+              <small class="species-opt-tag">混合训练</small>
+            </button>
+          </div>
+        </div>
+
+        <!-- Editable Exercise Minutes -->
+        <div class="form-group">
+          <label class="form-label" for="gd-minutes">写入森屿的运动时长（分钟）</label>
+          <div class="stepper-input-row">
+            <button type="button" class="step-btn" id="gd-min-minus">-5</button>
+            <input type="number" id="gd-minutes" class="form-input text-center" min="1" max="480" value="20">
+            <button type="button" class="step-btn" id="gd-min-plus">+5</button>
+          </div>
+          <div class="gd-growth-hint" id="gd-growth-hint">已达 20 分钟门槛 · 将种下一棵完整树</div>
+        </div>
+
+        <!-- Editable Note -->
+        <div class="form-group">
+          <label class="form-label" for="gd-note">写入森屿的运动笔记（已自动保留原有手写内容，可编辑）</label>
+          <textarea id="gd-note" class="form-textarea" rows="3" maxlength="300" placeholder="训练动作与消耗摘要..."></textarea>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn-ghost" data-close-modal="modal-groveday">取消</button>
+          <button type="button" class="btn-primary" id="btn-gd-confirm">确认种树并同步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 6: 独立模式云同步（仅独立打开时可用） ==================== -->
+  <div class="modal-backdrop hidden" id="modal-sync" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="modal-head">
+        <h2 class="modal-title" id="sync-modal-title">燃林云同步（私有 Gist）</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-sync" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <form class="modal-body form-stack" id="form-standalone-sync">
+        <div class="alert-box is-forest" id="sync-modal-status">尚未配置云同步，所有训练数据安全保存在本机浏览器。</div>
+
+        <div class="form-group">
+          <label class="form-label" for="sync-token">GitHub Personal Access Token（勾选 gist 权限）</label>
+          <input type="password" id="sync-token" class="form-input" placeholder="ghp_... 或 github_pat_..." autocomplete="off">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="sync-passphrase">端到端加密暗号（可选，AES-256-GCM）</label>
+          <input type="password" id="sync-passphrase" class="form-input" placeholder="选填，仅保存在本机 localStorage" autocomplete="off">
+        </div>
+
+        <p class="form-hint">直连官方 GitHub API，同步至你的私密 Secret Gist（<code>grovefit-workout-sync.json</code>），凭据永不上传。</p>
+
+        <div class="modal-foot modal-foot-between">
+          <button type="button" class="btn-danger-ghost btn-xs hidden" id="btn-sync-disconnect">断开同步</button>
+          <div class="modal-foot-right">
+            <button type="button" class="btn-ghost hidden" id="btn-sync-now">立即同步</button>
+            <button type="submit" class="btn-primary" id="btn-sync-connect">保存并同步</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Exact Script Load Order (Zero Build, Relative Paths) -->
+  <script src="src/js/models.js"></script>
+  <script src="src/js/catalog.js"></script>
+  <script src="src/js/calorie-engine.js"></script>
+  <script src="src/js/storage.js"></script>
+  <script src="src/js/stats.js"></script>
+  <script src="src/js/crypto.js"></script>
+  <script src="src/js/sync-gist.js"></script>
+  <script src="src/js/sync-groveday.js"></script>
+  <script src="src/js/app.js"></script>
+</body>
+</html>

@@ -230,6 +230,16 @@
     }
   }
 
+  function setHubImmersive(isImmersive) {
+    try {
+      if (global.parent && global.parent !== global && global.parent.GroveHub && typeof global.parent.GroveHub.setImmersive === 'function') {
+        global.parent.GroveHub.setImmersive(Boolean(isImmersive));
+      }
+    } catch (e) {
+      // Cross-origin frame guard
+    }
+  }
+
   function pingActivity() {
     if (!state.open) return;
     var now = Date.now();
@@ -2795,6 +2805,7 @@
       // Show reader container & initial chrome
       dom.root.classList.remove('hidden');
       dom.root.setAttribute('aria-hidden', 'false');
+      setHubImmersive(true);
       setChromeVisible(true);
       closeTypoPanel();
       closeDrawer();
@@ -2884,6 +2895,7 @@
       dom.root.classList.add('hidden');
       dom.root.setAttribute('aria-hidden', 'true');
     }
+    setHubImmersive(false);
 
     if (session && typeof session.dispose === 'function') {
       try {

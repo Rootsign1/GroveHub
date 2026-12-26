@@ -1,163 +1,169 @@
-# 栖页（GroveRead）· 完整设计与架构规格（定稿归档）
+# 森间（GroveHub）· 三合一完整设计与架构规格（定稿归档）
 
-> 本文档归档「栖页（GroveRead）」个人森系纸书感 PWA 阅读器的全部六项核心产品决策、模块架构、数据模型、三层 GitHub 同步协议、森屿（GroveDay）协议级兼容规则与安全隐私边界。
-
----
-
-## 1. 六项核心设计决策
-
-1. **产品定位与森系纸书美学**：
-   * 命名为 **「栖页 · GroveRead」**，视觉体系与「森屿（GroveDay）」一脉相承：温润米纸底色（`#f5f1e7`）、森系林绿主色（`#4e805b`）、银杏金点缀（`#e0ad38`）与暖木色调（`#b88240`）。
-   * 坚持**纯粹极简书架**：无预置示例书、无在线找书/广告/推荐流，首次打开仅呈现宁静书架引导、导入按钮、云同步恢复入口与简明「导入与合法找书说明」。
-2. **零构建、零外部依赖纯前端 PWA 架构**：
-   * 采用原生 HTML5 + CSS3 + 模块化 Vanilla JS（统一挂载在 `window.GroveRead` 命名空间），零 npm、零打包器、零外部 CDN，既可通过 Windows 内置 PowerShell/.NET 本地脚本离线运行，也可直接零构建托管于 GitHub Pages。
-   * 内置纯 JS ZIP 读取器与 RFC 1951 `inflateRaw` 回退引擎（兼容所有浏览器/iOS Safari），完整离线解析 EPUB 2/3、TXT（自动识别 UTF-8 / UTF-16 / GB18030/GBK 编码与智能章节切分）与 Markdown。
-3. **跨终端沉浸式阅读与知识留存体验**：
-   * 适配桌面宽屏、iPad 横屏与 iPhone 竖屏，全面处理 iOS `safe-area-inset-*` 适配。
-   * 提供 5 套森系阅读主题（米纸 `paper` / 羊皮纸 `parchment` / 护眼竹绿 `bamboo` / 暖昏纸墨 `dusk` / 星夜深墨 `night`）、4 套字体、字号（14–28px）、行距（1.5–2.2）、页边距与首行 2em 缩进实时调节。
-   * 支持**CSS 多栏水平分页**（宽屏 `≥900px` 开启 `dualPageOnWide` 时呈现双栏对开纸书与中缝阴影，窄屏单栏）与**纵向平滑滚动**两种阅读模式，辅以点击三区翻页、触摸滑动翻页与键盘快捷键。
-   * 内置 4 色森系划线（银杏黄 / 竹叶青 / 樱花绯 / 晴空蓝）、批注、书签、全书搜索与单书 Markdown 笔记导出。
-4. **三层 GitHub 隐私存储架构**：
-   * **Public GitHub Pages**：仅存空白阅读器前端代码，杜绝任何用户数据与书籍进入公开仓库。
-   * **Secret GitHub Gist**（`groveread-library-sync.json`）：同步书目元数据、缩略封面（≤35 KB）、阅读进度、书签、划线批注、阅读统计与设置，支持可选本机 AES-256-GCM 端到端加密。
-   * **Private GitHub Repo**（`books/<bookId>.<ext>`）：可选同步 ≤20 MB 电子书二进制文件；连接与传输前强制校验 `private === true`，公开仓库一律硬拦截。
-5. **温和活跃阅读计时与个人阅读统计**：
-   * 仅在打开书籍、前台可见（`document.visibilityState === 'visible'`）且 2 分钟内有交互（`IDLE_TIMEOUT_MS = 120000`）时累计有效阅读秒数，每 15 秒落盘一次，切后台或静置超时自动暂停。
-   * 每日跨过目标（默认 20 分钟）时当日仅温柔弹出一次顶部横幅，不打断阅读；统计面板提供 KPI 卡片、交互式月历热力图与近 14 天 SVG 柱状/趋势图。
-6. **严格手动、协议级兼容的森屿（GroveDay）联动**：
-   * **零修改 `GroveDay_Program` 源码**，两款应用通过森屿既有私有 Gist（`groveday-forest-sync.json`）解耦互通。
-   * **严格手动确认**：阅读器绝不在后台自动改写森屿数据；用户点击顶部 20 分钟阅读圆环或达标横幅进入「同步到森屿」弹窗，实时拉取并预览森屿当日阅读记录，确认时长与小记后再执行写入，并按森屿完全一致的算法生成银杏树或破土嫩芽。
+> 本文档归档 **「森间 · GroveHub（森屿 × 燃林 × 栖页）」** 统一三合一零构建个人跨端 PWA 的整体架构、模块清单、数据模型、ACSM 科学热量计算模型、双模实时种树联动、统一云同步协议与安全隐私边界。
 
 ---
 
-## 2. 模块架构与加载顺序
+## 1. 产品定位与核心设计原则
 
-所有脚本按显式顺序在 `index.html` 底部加载，并统一挂载至 `window.GroveRead`：
+1. **三合一森系个人空间（「森间 · GroveHub」）**：
+   * 统一视觉体系：温润米纸底色（`#f5f1e7`）、卡片象牙白（`#fffdf8`）、深森墨绿文字（`#2a3b2e`）、森系林绿主色（`#4e805b` / 橡树 `#57874b`）、燃林暖枫陶红（`#c86443`）与栖页银杏金（`#e0ad38`）。
+   * 同一入口无缝整合三大个人日常成长应用：
+     1. **森屿（GroveDay，`apps/groveday/`）**：2.5D 无尽习惯森林与日常复盘核心主页；
+     2. **燃林（GroveFit，`apps/grovefit/`）**：科学 METs 健身动作与消耗记录器；
+     3. **栖页（GroveRead，`apps/groveread/`）**：森系纸书感多格式离线电子书阅读器。
+2. **零构建、零依赖、全相对路径纯前端 PWA**：
+   * 原生 HTML5 + CSS3 + 模块化 Vanilla JS，零 Node/npm、零打包器、零外部 CDN；全部资源引用均为相对路径，既可通过 Windows 内置 PowerShell/.NET 脚本双击运行，也可零构建部署到任意 GitHub Pages 仓库或子路径。
+   * 由根目录单一 Service Worker（`sw.js`，`grovehub-cache-v2`）统一管理全站同源静态资源离线缓存，子应用嵌入外壳时自动跳过重复注册。
+3. **纯净零示例数据与温和正向哲学**：
+   * 首次打开呈现纯净空林 / 空记录 / 空书架（燃林仅内置 86 个标准健身动作参考库，零虚假打卡或训练日志），无广告、无在线盗版搜书、无惩罚机制。
+4. **双模实时森屿种树与严格手动确认**：
+   * 燃林与栖页向森屿写入运动/阅读记录均严格遵循**「预览 → 用户手动确认 → 无损写入」**两步闭环，绝不后台自动改写；在森间外壳内自动走**同源内存/IndexedDB 实时直连（离线可用）**，独立打开子应用时自动回退至**协议级私有 Gist 同步**。
+5. **三层 GitHub 隐私存储与凭据本地化**：
+   * Public GitHub Pages 仅存空白代码；3 份独立 Secret Gist 分别托管三模块结构化数据（支持可选本机 AES-256-GCM 端到端加密）；可选 Private GitHub 仓库仅托管 `≤20 MB` 个人电子书本体并强制校验 `private === true`。
 
-| 加载序号 | 文件路径 | 全局挂载 / 职责 |
+---
+
+## 2. 总体架构与文件清单
+
+### 2.1 根目录统一外壳（`window.GroveHub`）
+
+| 文件路径 | 职责 |
+|---|---|
+| `index.html` | 森间主入口：自适应顶部导航（`≥768px` 分段胶囊）与底部导航（`<768px` 移动端底栏）、3 个同源保活 `iframe` 舞台、「今日总览」弹窗与「统一云同步中心」弹窗 |
+| `src/css/hub.css` | 统一外壳森系玻璃顶栏/底栏、沉浸全屏阅读模式（`body.hub-immersive` 隐藏外层导航）、安全区 `env(safe-area-inset-*)` 与弹窗响应式样式 |
+| `src/js/hub-bus.js` | `window.GroveHub` 同源总线：模块注册（`registerApp` / `ensureAppReady`）、标签切换与沉浸模式（`switchTab` / `setImmersive`）、实时森屿种树桥接（`previewGroveDayEntry` / `syncToGroveDay`）、统一云同步配置分发与串行多模块同步（`getSharedSyncConfig` / `saveSharedSyncConfig` / `syncAllModules` / `disconnectAllSync`）、今日总览聚合（`notifySummaryChanged` / `refreshAllSummaries` / `getTodayOverview`） |
+| `src/js/hub-app.js` | 外壳主控制器：懒挂载 + 空闲预加载保活 `iframe`、今日总览渲染、统一云同步中心交互、栖页私有书库快捷跳转、种树脉动反馈与根 `./sw.js` 注册 |
+| `manifest.json` | 统一 PWA 应用清单（`name: "森间 · 森屿 × 燃林 × 栖页"`、`short_name: "森间"`、`start_url: "./index.html"`、`scope: "./"`、`background_color/theme_color: "#f5f1e7"`） |
+| `sw.js` | 全站唯一 Service Worker（`grovehub-cache-v2`）：预缓存根目录与三个子应用的全部运行时静态资源，同源 GET 网络优先 + 离线回退，`activate` 清理所有旧版缓存，严格放行非 GET 与跨源请求（如 `https://api.github.com`） |
+| `assets/icons/` | 统一品牌图标：`icon.svg`、`apple-touch-icon.png`（180×180）、`icon-512.png`（512×512，`any maskable`），融合森屿绿冠、燃林暖枫与栖页银杏/摊开纸书 |
+| `src/scripts/start-local.{ps1,bat}` | Windows 零依赖 PowerShell/.NET 静态服务（默认端口 `8766`，回退 `8789`，含完整 UTF-8 MIME 映射、目录 `index.html` 解析与严格 `403` 路径穿越拦截） |
+
+### 2.2 子应用 1：森屿（GroveDay，`apps/groveday/`，`window.Grove`）
+
+* **界面与样式**：`apps/groveday/index.html`、`apps/groveday/src/css/style.css`、`apps/groveday/assets/icons/*`
+* **模块化脚本（10 个，按加载序）**：
+  1. `models.js`：内置 4 大习惯（阅读/银杏、运动/苍松·橡树·红枫、睡眠/翠竹、平和心态/山樱）、FNV-1a 32-bit 确定性种子 `hashString` 与生长等级公式 `computeGrowthLevel`
+  2. `storage.js`：IndexedDB `GroveDayDB` v1（`habits`、`entries`、`meta`）+ `localStorage`（`groveday_local_storage_v1`）回退、无冲突同步合并与 JSON 备份
+  3. `sync-gist.js`：私有 Gist（`groveday-forest-sync.json`）双向合并、可选 `groveday-e2ee-v1` 端到端加密与 `applySharedConfig` 接口
+  4. `audio.js`：Web Audio 柔和自然种植音效（可静音）
+  5. `forest-layout.js`：向心螺旋岛屿坐标布局与云雾边界计算
+  6. `forest-canvas.js`：2.5D 高清 Canvas 森林渲染、四时段光影氛围、时光漫步祈愿木牌高亮与纪念明信片 PNG 导出
+  7. `timer.js`：轻量倒计时/正计时专注工具
+  8. `stats.js`：成长 KPI、月度热力图与近 14 天趋势
+  9. `app.js`：工作台主控、实时外部打卡写入接口 `upsertExternalEntry` 与画布局部重绘
+  10. `hub-bridge.js`：向 `window.parent.GroveHub` 注册 `groveday`（`getTodaySummary`、`previewEntry`、`upsertExternalEntry`、`applySharedSyncConfig`、`triggerCloudSync`、`onTabVisible`）
+
+### 2.3 子应用 2：燃林（GroveFit，`apps/grovefit/`，`window.GroveFit`）
+
+* **界面与样式**：`apps/grovefit/index.html`、`apps/grovefit/src/css/fit.css`
+* **模块化脚本（9 个，按加载序）**：
+  1. `models.js`：8 大肌群/分类元数据（`chest`/`back`/`legs`/`shoulders`/`arms`/`core`/`cardio`/`mobility`）、默认身体参数（基准 `80 kg / 180 cm`，支持随时在身体参数弹窗调整）、数据归一化与森屿兼容工具（`hashString`、`computeGroveDayGrowthLevel`、`inferGroveDaySubTag`、`buildGroveDayExerciseEntry`）
+  2. `catalog.js`：对齐 Compendium of Physical Activities 的 **86 个精选中文动作库**（胸 10、背 11、腿臀 13、肩 8、手臂 9、核心 9、有氧/HIIT 20、拉伸恢复 6），支持中文/别名/拼音首字母检索与强度 MET 预设
+  3. `calorie-engine.js`：科学透明 ACSM METs 热量与时长计算引擎（详见第 3 节）及森屿运动笔记摘要生成器
+  4. `storage.js`：IndexedDB `GroveFitDB` v1（`workoutLogs`、`customExercises`、`meta`）+ `localStorage`（`grovefit_fallback_v1`）回退、「上次记录」查询（`getLastExerciseRecord`）、最近常用动作、无冲突同步合并与 JSON 备份
+  5. `stats.js`：累计训练天数/月度消耗/总组数/连续活跃周数 KPI、月度 0..4 级热力图、近 14 天消耗趋势与近 30 天部位分布
+  6. `crypto.js`：PBKDF2 (120,000 次, SHA-256) + AES-256-GCM 端到端加解密（兼容 `grovefit-e2ee-v1` 与 `groveday-e2ee-v1`）
+  7. `sync-gist.js`：私有 Gist（`grovefit-workout-sync.json`）自动发现（最多 5 页）、双向无冲突合并、1600ms 防抖与 `applySharedConfig` 接口
+  8. `sync-groveday.js`：双模森屿联动桥接（森间内联直连 `in-app` + 独立模式 `standalone-gist`），严格手动预览与确认，幂等维护 `【燃林】` 摘要段落并完整保留森屿手写笔记
+  9. `app.js`：燃林完整交互控制（今日记录、日期补录、动作选择器与快捷组数微调、自定义动作 CRUD、训练统计、森屿确认弹窗及 `window.parent.GroveHub` 注册）
+
+### 2.4 子应用 3：栖页（GroveRead，`apps/groveread/`，`window.GroveRead`）
+
+* **界面与样式**：`apps/groveread/index.html`、`apps/groveread/src/css/style.css`、`apps/groveread/src/css/reader.css`、`apps/groveread/assets/icons/*`
+* **模块化脚本（15 个，按加载序）**：
+  1. `models.js`：常量（20 MB 上限、5 主题、4 字体、4 划线色）、SHA-256（含纯 JS 回退）及森屿兼容公式
+  2. `storage.js`：IndexedDB `GroveReadDB` v1（`books`、`bookFiles`、`bookmarks`、`highlights`、`readingLogs`、`meta`）+ `localStorage`/内存回退、无冲突合并、JSON 备份与 Markdown 笔记导出
+  3. `crypto.js`：PBKDF2 (120,000 次, SHA-256) + AES-256-GCM 加解密与大文件安全分块 Base64
+  4. `zip.js`：纯 JS ZIP 解析与原生 `DecompressionStream` / RFC 1951 Inflate 回退引擎
+  5. `parser-epub.js`：EPUB 2/3 解析（OPF、NCX/NAV、≤35 KB 缩略封面、DOM 严格 XSS 清洗、Blob URL 追踪与销毁）
+  6. `parser-txt.js`：BOM + UTF-8 + GB18030/GBK 中文编码自动识别、章节切分与 Markdown 安全转义渲染
+  7. `book-engine.js`：统一格式识别、SHA-256 跨设备一致 `bookId` 与 `BookSession` 全书检索/内链接口
+  8. `timer.js`：活跃阅读计时器（仅阅读页前台可见且 2 分钟内交互时计时，15 秒落盘，每日达标温柔横幅提示一次）
+  9. `stats.js`：阅读 KPI、连续达标天数、月度热力图与近 14 天趋势
+  10. `sync-gist.js`：私有 Gist（`groveread-library-sync.json`，可选 `groveread-e2ee-v1`）同步与 `applySharedConfig` 接口
+  11. `sync-repo.js`：私有 GitHub 仓库（`books/<sha256>.<ext>`）强校验与串行写队列，严控 `private === true` 且单本 `≤20 MB`
+  12. `sync-groveday.js`：双模森屿手动联动（森间内联直连 `in-app` + 独立模式 `standalone-gist`）
+  13. `reader-view.js`：沉浸纸书排版（5 主题、宽屏双栏对开纸书、双锚点划线恢复、4 标签抽屉），打开/关闭书籍时自动调用 `hub.setImmersive(true/false)`
+  14. `app.js`：书架网格、拖拽导入、云同步与私有书库管理总控
+  15. `hub-bridge.js`：向 `window.parent.GroveHub` 注册 `groveread`（`getTodaySummary`、`applySharedSyncConfig`、`triggerCloudSync`、`openSyncModal`、`openPrivateRepoSync`）
+
+---
+
+## 3. 燃林（GroveFit）科学 ACSM METs 热量计算模型
+
+为兼顾**运动科学严谨性**与**日常单手记录效率**，`apps/grovefit/src/js/calorie-engine.js` 采用美国运动医学会（ACSM）标准代谢当量公式，并在每条动作卡片的微调抽屉中透明展示完整计算明细：
+
+$$\text{kcal/min} = \frac{\text{MET} \times 3.5 \times \text{weightKg}}{200}$$
+
+其中体重 `weightKg` 约束在 `[30, 200]` kg（默认基准 `80 kg / 180 cm`，支持在身体参数弹窗中随时调整）。
+
+### 3.1 持续有氧模式（`loadType === 'cardio'`）
+* 有效运动时长：`activeMin = durationMin > 0 ? durationMin : sets × defaultDurationMin`（组间休息 `restMin = 0`）。
+* 强度系数 `CARDIO_INTENSITY_MOD`：`light = 0.82`、`moderate = 1.00`、`vigorous = 1.22`、`max = 1.42`。
+* 有效代谢当量：`effectiveWorkMet = baseMet × intensityMod`。
+* **总消耗（Total）**：`effectiveWorkMet × 3.5 × weightKg / 200 × activeMin`（与常见运动手表口径一致，默认主显）。
+* **净活动消耗（Net）**：`max(0, effectiveWorkMet - 1.0) × 3.5 × weightKg / 200 × activeMin`（已扣除静息基础代谢 1 MET，支持一键切换查看）。
+
+### 3.2 力量 / 自重 / 静态计时模式（`weighted` / `bodyweight` / `timed`）
+* 将训练拆分为**有效做功时间**与**组间维持代谢时间**两段分别计算，避免传统粗略公式高估力量训练热量：
+  * 单组做功秒数：`workSecPerSet = max(12, round(reps × secPerRep))`（静态计时 `secPerRep = 1.0`，支持用户手动微调）；
+  * 有效做功分钟：`activeMin = (sets × workSecPerSet) / 60`；
+  * 组间休息分钟：`restMin = (max(0, sets - 1) × restSecPerSet) / 60`（休息期采用动作专属 `restMet ≈ 1.8–2.5`，反映心率未完全回落的维持代谢）。
+* 负荷与强度修正因子 `totalMod = effortMod × STRENGTH_INTENSITY_MOD[intensity]`（`light = 0.85`、`moderate = 1.00`、`vigorous = 1.15`、`max = 1.28`）：
+  * **负重动作（`weighted`）**：结合相对体重的负荷偏差 `loadDelta = (loadKg - defaultLoadKg) / max(weightKg × 0.8, 30)` 计算 `loadMod = 1 + clamp(-0.15, 0.35, loadDelta × 0.35)`，乘以单组次数容量修正 `repVolMod = 1 + clamp(-0.08, 0.12, ((reps - defaultReps) / max(defaultReps, 8)) × 0.10)`；
+  * **自重 / 静态动作（`bodyweight` / `timed`）**：`effortMod = 1 + clamp(-0.15, 0.25, ((reps - defaultReps) / max(defaultReps, 8)) × 0.18)`。
+* 分别计算 `workKcal` 与 `restKcal`（及扣除 1 MET 后的 `netWorkKcal`、`netRestKcal`），汇总得出 `kcal`、`netKcal`、`estimatedMinutes` 与可读中文 `formulaText`。
+* **自定义每组固定消耗覆盖**：若用户为自定义动作填写了 `customKcalPerSet > 0`，直接按 `sets × customKcalPerSet` 结算总消耗并扣除对应时段 1 MET 估算净消耗。
+* **历史记录稳定性**：用户更新体重后默认仅作用于后续新记录（并可勾选重新计算当前日期），不静默篡改历史日期的消耗记录。
+
+### 3.3 燃林 → 森屿自动树种推断规则
+`inferGroveDaySubTag(items)` 在存在非拉伸恢复类动作时优先按主训练动作判定（纯拉伸则直接评估）：
+* 全部为有氧类（`exerciseType === 'cardio'`）→ `subTag: 'cardio'` → **苍松（`pine`）**；
+* 全部为力量/无氧类（`exerciseType === 'strength'`）→ `subTag: 'strength'` → **橡树（`oak`）**；
+* 同时包含力量与有氧 → `subTag: 'mixed'` → **红枫（`maple`）**；
+* 用户可在「同步到森屿」预览弹窗中手动覆写树种与写入时长。
+
+---
+
+## 4. 双模实时森屿种树与统一云同步协议
+
+### 4.1 双模森屿种树闭环（严格手动触发）
+
+| 维度 | Mode A：森间内联直连 (`in-app`) | Mode B：独立打开回退 (`standalone-gist`) |
 |---|---|---|
-| CSS 1 | `src/css/style.css` | 书架、顶部玻璃栏、统计与同步弹窗、移动端安全区与防换行样式 |
-| CSS 2 | `src/css/reader.css` | 沉浸式纸书阅读视口、五套阅读主题、双栏纸书分页、划线与抽屉样式 |
-| JS 1 | `src/js/models.js` | `GroveRead.Models`：常量（20MB 上限、5 主题、4 字体、4 划线色、默认设置）、日期/格式化工具、FNV-1a 哈希、SHA-256（含纯 JS 回退）及森屿兼容模型函数 |
-| JS 2 | `src/js/storage.js` | `GroveRead.Storage`：IndexedDB `GroveReadDB` v1 持久化 + `localStorage`/内存自动回退、无冲突同步合并、JSON 备份与 Markdown 笔记导出 |
-| JS 3 | `src/js/crypto.js` | `GroveRead.Crypto`：PBKDF2 (120,000 次, SHA-256) + AES-256-GCM 加密/解密与大文件安全分块 Base64 编解码 |
-| JS 4 | `src/js/zip.js` | `GroveRead.Zip`：零依赖 ZIP 解析（EOCD/CD/UTF-8 标志/Data Descriptor/STORED/DEFLATE）+ 原生 `DecompressionStream` 与纯 JS RFC 1951 Inflate 回退 |
-| JS 5 | `src/js/parser-epub.js` | `GroveRead.EpubParser`：EPUB 2/3（OPF、NCX/NAV 目录、封面缩略图 ≤35KB、懒加载章节、严格 DOM 清洗、Blob URL 管理与释放） |
-| JS 6 | `src/js/parser-txt.js` | `GroveRead.TxtParser`：BOM + 严格 UTF-8 + GB18030/GBK 自动检测、中文/英文章节正则识别、段落分章与 Markdown 安全转义渲染 |
-| JS 7 | `src/js/book-engine.js` | `GroveRead.BookEngine`：统一格式识别、基于 SHA-256 的跨设备一致 `bookId` 导入、统一 `BookSession` 章节/内链/全书搜索接口 |
-| JS 8 | `src/js/timer.js` | `GroveRead.Timer`：活跃阅读计时器（2 分钟空闲暂停、15 秒落盘、每日一次达标通知） |
-| JS 9 | `src/js/stats.js` | `GroveRead.Stats`：阅读汇总 KPI、连续达标天数、月度 0..4 级热力图与近 14 天趋势数据计算 |
-| JS 10 | `src/js/sync-gist.js` | `GroveRead.GistSync`：Secret Gist 发现/双向合并/1600ms 防抖同步 |
-| JS 11 | `src/js/sync-repo.js` | `GroveRead.RepoSync`：私有 GitHub 仓库强校验、≤20MB 门禁、电子书上传/下载/删除/列举 |
-| JS 12 | `src/js/sync-groveday.js` | `GroveRead.GroveDayBridge`：森屿私有 Gist 手动预览与无损合并写入桥接 |
-| JS 13 | `src/js/reader-view.js` | `GroveRead.ReaderView`：沉浸阅读 UI、分页/滚动排版、划线批注锚点恢复、目录/书签/笔记/搜索抽屉 |
-| JS 14 | `src/js/app.js` | `GroveRead.App`：应用启动编排、Service Worker 注册、导入/云下载/弹窗交互与事件总控 |
-| PWA | `manifest.json` / `sw.js` | 应用清单与 `groveread-cache-v1` 网络优先同源缓存（跳过 `api.github.com`） |
+| **触发条件** | 燃林或栖页运行在森间外壳内（存在同源 `window.parent.GroveHub`） | 用户直接独立访问 `apps/grovefit/index.html` 或 `apps/groveread/index.html` |
+| **预览阶段** | 调用 `hub.previewGroveDayEntry(date, habitId)`，瞬间读取森屿当日已有记录与习惯门槛（零网络请求、离线可用） | 拉取并解密森屿 Secret Gist `groveday-forest-sync.json`（支持 `groveday-e2ee-v1`） |
+| **确认写入** | 调用 `hub.syncToGroveDay({ date, habitId, value, subTag, note, ... })` → 写入森屿 `Grove.Storage`、清除当日墓碑、**立即局部重绘 2.5D 森林画布**、触发顶栏森屿脉动徽标与今日总览刷新，并在森屿已配置云同步时自动调用 `GistSync.scheduleSync()` | 再次拉取最新森屿 Gist 防止并发覆盖，仅无损更新 `${date}__exercise` 或 `${date}__reading` 条目并清除对应墓碑，保持其余习惯与历史打卡原样不变，重新加密后 `PATCH` 回 Gist |
+| **协议一致性** | 与森屿 100% 共用 FNV-1a 32-bit 种子 `hashString("${id}:${species}")` 与生长公式 `computeGrowthLevel(minutes, threshold)`（`< threshold` 为嫩芽 `0`，`≥ threshold` 为 `clamp(1.0, 2.3, 1.0 + ln(minutes/threshold) × 0.77)` 保留两位小数） | 同左，线缆格式 100% 对齐森屿 `schemaVersion: 1` |
+
+### 4.2 统一云同步中心与三份独立 Secret Gist
+
+* **统一凭据键**：`grovehub_sync_config_v1`（仅存浏览器 `localStorage`，首次启动可自动从既有森屿/栖页/燃林配置平滑继承）。
+* **分发与隔离**：保存 Token 与可选暗号时，`hub-bus.js` 同步写入并热推送到三个子应用（Token 未变时保留各自既有 `gistId`/`lastSyncedAt`；Token 变更时重置 `gistId` 以免跨账号串扰；断开时仅清除本机密钥，云端与本地数据完整保留）：
+  1. 森屿：`groveday_gist_sync_config_v1` ↔ Secret Gist `groveday-forest-sync.json`（可选加密信封 `groveday-e2ee-v1`）
+  2. 燃林：`grovefit_gist_sync_config_v1` ↔ Secret Gist `grovefit-workout-sync.json`（可选加密信封 `grovefit-e2ee-v1`）
+  3. 栖页：`groveread_gist_sync_config_v1` ↔ Secret Gist `groveread-library-sync.json`（可选加密信封 `groveread-e2ee-v1`）
+* **串行多模块同步**：点击「保存并一键同步全部模块」或「仅立即同步」时，`hub-bus.js` 依次确保三个保活模块就绪并串行执行各自无冲突合并（按 `updatedAt`、删除墓碑与阅读时长取 `max` 合并），实时更新顶栏状态灯与各模块独立状态徽章。
+* **栖页私有电子书云书库（第三层，可选）**：在栖页内单独配置 `groveread_repo_sync_config_v1`，指向个人 Private GitHub 仓库 `books/<sha256>.<ext>`；内置串行写队列避免并发 `HTTP 409` 冲突，连接及每次上传/下载/删除/列举前强制校验 `data.private === true` 且单本 `≤ 20 MB`。
 
 ---
 
-## 3. 数据模型与本地存储设计
+## 5. 本地存储与安全隐私边界清单
 
-### 3.1 IndexedDB (`GroveReadDB` v1) 对象仓库
-
-| Store 名称 | `keyPath` | 索引 | 用途 |
+### 5.1 三模块本地数据库（全部支持无痕回退）
+| 模块 | IndexedDB 名称 | Object Stores | 自动回退键 |
 |---|---|---|---|
-| `books` | `id` | — | 书目元数据、轻量封面与当前阅读进度 |
-| `bookFiles` | `id` | — | 电子书原始 `ArrayBuffer` 缓存（仅存本机，不进 Gist） |
-| `bookmarks` | `id` | `by_bookId` | 书签记录 |
-| `highlights` | `id` | `by_bookId` | 文本划线与批注记录 |
-| `readingLogs` | `date` | — | 按日（`YYYY-MM-DD`）汇总阅读秒数、涉及书目与森屿同步状态 |
-| `meta` | `key` | — | 阅读偏好设置、删除墓碑等元信息 |
+| 森屿 | `GroveDayDB` v1 | `habits`、`entries`、`meta` | `groveday_local_storage_v1` |
+| 燃林 | `GroveFitDB` v1 | `workoutLogs`、`customExercises`、`meta` | `grovefit_fallback_v1` |
+| 栖页 | `GroveReadDB` v1 | `books`、`bookFiles`、`bookmarks`、`highlights`、`readingLogs`、`meta` | `localStorage` + 会话内存 `Map` |
 
-> 若浏览器隐私模式或环境不支持 IndexedDB，元数据、笔记与日志自动回退至 `localStorage`，`bookFiles` 回退至会话内存 `Map`。
-
-### 3.2 核心实体 Schema
-
-* **`BookMeta`**：
-  * `id`：文件二进制的 **SHA-256 十六进制摘要**（保证在 iPhone、iPad、电脑分别导入同一电子书时获得完全一致的 `bookId`，进度与划线无缝合并）。
-  * `{ id, title, author, format ('epub'|'txt'|'md'), fileName, fileSize, coverDataUrl (<=35KB), chapterCount, totalChars, language, addedAt, lastOpenedAt, updatedAt, localCached, cloudPath, cloudSyncedAt, progress }`
-  * `progress`：`{ chapterIndex, ratio, pageIndex, charOffset, excerpt, percent, updatedAt }`
-* **`Bookmark`**：
-  * `{ id, bookId, chapterIndex, chapterTitle, ratio, pageIndex, excerpt, createdAt, updatedAt }`
-* **`Highlight`**：
-  * `{ id, bookId, chapterIndex, chapterTitle, startOffset, endOffset, text, prefix, suffix, color ('ginkgo'|'bamboo'|'sakura'|'sky'), note, createdAt, updatedAt }`
-  * 采用「章节纯文本偏移量 + 前后上下文 `prefix`/`suffix` 引用回退匹配」双锚点定位，确保跨屏幕排版和重新加载后划线准确还原。
-* **`ReadingLog`**：
-  * `{ date: 'YYYY-MM-DD', seconds, books: [{ bookId, title, seconds }], groveSyncedMinutes, groveSyncedAt, updatedAt }`
-* **`Settings`**：
-  * `{ appName: '栖页', theme: 'paper', fontFamily: 'serif', fontSize: 18, lineHeight: 1.85, margin: 'medium', pageMode: 'paginated', dualPageOnWide: true, indentFirstLine: true, dailyGoalMinutes: 20, shelfSort: 'recent', updatedAt }`
-
----
-
-## 4. 同步协议与无冲突合并规则
-
-### 4.1 进度与笔记私有 Gist 同步 (`sync-gist.js`)
-
-* **本地配置键**：`groveread_gist_sync_config_v1`（仅存本地 `localStorage`）。
-* **云端载体**：用户账号下的 Secret Gist（`public: false`），固定文件名 `groveread-library-sync.json`。
-* **载荷结构（`schemaVersion: 1`）**：
-  ```json
-  {
-    "app": "GroveRead",
-    "schemaVersion": 1,
-    "exportedAt": "ISO-8601",
-    "settings": {},
-    "books": [],
-    "bookmarks": [],
-    "highlights": [],
-    "readingLogs": [],
-    "deletedBooks": {},
-    "deletedBookmarks": {},
-    "deletedHighlights": {}
-  }
-  ```
-* **端到端加密信封（可选）**：填写同步暗号后，使用 `PBKDF2(SHA-256, 120000 iterations)` + `AES-256-GCM`（随机 16 字节 `salt` + 12 字节 `iv`）封装为 `{ format: "groveread-e2ee-v1", salt, iv, ciphertext }`。
-* **无冲突合并策略（`mergeRemoteSyncPayload`）**：
-  1. `books` / `bookmarks` / `highlights`：按 `updatedAt` 取较新记录，并尊重 `deletedBooks` / `deletedBookmarks` / `deletedHighlights` 删除墓碑（较新时间戳胜出）。
-  2. `books.localCached`：合并后始终根据本机 `hasBookFile(id)` 重算，绝不被远端设备的缓存状态覆盖。
-  3. `readingLogs`：按 `date` 合并，保留 `max(local.seconds, remote.seconds)`、单书秒数取 `max`、保留 `max(groveSyncedMinutes)` 与最新 `groveSyncedAt`，防止多设备阅读时长互相回退。
-  4. `settings`：按 `updatedAt` 合并。
-* **防抖与排队**：普通变更触发 1600ms 防抖自动同步，并发触发时通过 `pendingResync` 排队顺序执行。
-
-### 4.2 私有仓库电子书本体同步 (`sync-repo.js`)
-
-* **本地配置键**：`groveread_repo_sync_config_v1`（`{ owner, repo, branch, token, verifiedPrivate, lastSyncedAt }`）。
-* **远端路径约定**：`books/<bookId>.<ext>`（如 `books/a1b2c3....epub`）。
-* **强制私有校验门禁（`verifyPrivateRepo`）**：
-  * 请求 `GET https://api.github.com/repos/{owner}/{repo}`；
-  * 若返回 `data.private !== true`，立即中断并抛出中文安全拦截提示，拒绝绑定与任何上传行为。
-* **体积限制门禁**：拒绝超过 `20 * 1024 * 1024` 字节（20 MB）的电子书上传，给出明确中文提示并保留本机离线阅读。
-* **传输方式**：上传采用分块安全 Base64 编码调用 Contents API `PUT`（自动探测已有 SHA）；下载先校验私有仓库，再以 `Accept: application/vnd.github.raw` 拉取二进制（必要时回退至 JSON Base64 或 Git Blobs API），写入本机 IndexedDB 后直接打开阅读。
-
----
-
-## 5. 森屿（GroveDay）协议级兼容规范
-
-为确保与已有「森屿（GroveDay）」100% 互通且零代码侵入，`sync-groveday.js` 与 `models.js` 严格对齐森屿 `schemaVersion: 1` 线缆协议：
-
-1. **云端目标**：发现并读写森屿既有 Secret Gist 中的 `groveday-forest-sync.json`；若配置了森屿加密暗号，使用 `groveday-e2ee-v1` 信封（同样为 PBKDF2 120,000 次 SHA-256 + AES-256-GCM）。若尚未发现森屿 Gist，则提示用户先在森屿完成一次云同步初始化，绝不擅自创建异常 Gist。
-2. **精确一致的哈希与生长算法**：
-   * `hashString(str)`：严格使用 FNV-1a 32-bit（初始值 `2166136261 >>> 0`，乘数 `16777619`，最终 `(h >>> 0) / 4294967295`）。
-   * 树木随机种子：`seed = hashString("${date}__reading:ginkgo")`。
-   * 生长等级 `computeGroveDayGrowthLevel(minutes, threshold = 20)`：
-     * 当 `minutes < threshold` 返回 `0`（对应森屿 `status: 'sprout'` 破土嫩芽）；
-     * 当 `minutes >= threshold` 返回 `clamp(1.0, 2.3, 1.0 + Math.log(Math.max(1, minutes / threshold)) * 0.77)` 并四舍五入至 2 位小数（对应 `status: 'completed'` 银杏树）。
-3. **无损合并写入条目**：
-   * 仅更新/新增 `id = "${date}__reading"`（`habitId: 'reading'`，`speciesSnapshot: 'ginkgo'`，继承森屿 `reading` 习惯的 `name`/`unit`/`threshold` 快照及既有 `createdAt`），并清除可能存在的 `deletedEntries[id]` 墓碑。
-   * 完整原样保留森屿中所有其他习惯（运动、睡眠、平和心态及自定义习惯）、历史打卡、删除墓碑与设置。
-4. **手动两步闭环**：
-   * 第一步 `previewTodaySync`：拉取森屿最新当日记录，计算建议时长 `max(森屿已有分钟, 栖页今日分钟)` 与默认小记（优先保留森屿手写小记，为空时自动预填今日所读书名 `阅读《...》`），展示将生长「银杏树」还是「破土嫩芽」。
-   * 第二步 `syncTodayToGroveDay`：用户点击确认后再次读取最新 Gist（避免并发覆盖）、写入并重新加密 PATCH，完成后调用 `Storage.markGroveDaySynced(date, finalMinutes)` 记录同步状态。
-
----
-
-## 6. 安全与隐私边界清单
-
+### 5.2 安全与隐私防护清单
 | 风险面 | 防护机制 |
 |---|---|
-| 公开仓库泄露书籍或密钥 | Public GitHub Pages 仓库仅包含空白源码；所有 Token/暗号仅存在浏览器 `localStorage`；`sync-repo.js` 强校验 `private === true` |
-| 恶意外链或 API 劫持 | 全部云同步模块硬编码 `https://api.github.com`，禁止 URL 参数覆写 API 基址；`sw.js` 跳过一切跨源请求，不缓存任何 GitHub API 响应 |
-| 电子书恶意脚本 XSS | `parser-epub.js` 严格剥离 `<script>`/`<iframe>`/`<object>`/`<embed>`/`<link>`/`<style>`、所有 `on*` 事件属性与 `javascript:` 链接；`parser-txt.js` 全部 HTML 实体转义 |
-| 内存泄漏（图片 Blob URL） | `parser-epub.js` 追踪每会话创建的所有 Blob URL，关闭书籍时调用 `session.dispose()` 统一 `URL.revokeObjectURL` |
-| 本地静态服务越权访问 | `src/scripts/start-local.ps1` 使用标准化完整路径校验（`$FullPath.StartsWith($RootWithSep)` + 拒绝绝对盘符路径），任何路径穿越尝试直接返回 `403 Forbidden` |
-| 跨项目误改与误推送 | 严禁触碰 `../GroveDay_Program` 及其他隔离工作区；严禁未经用户明确书面授权执行 `git push` |
+| 公开仓库泄露书籍、密钥或个人路径 | Public GitHub Pages 仓库仅存空白源码与脱敏文档；`.gitignore` 排除 `BOOK/`、`book/`、`books/`、电子书扩展名、`*.local.json`、`.env*`、`secrets/`；Token 与暗号仅存本机 `localStorage` |
+| 私有电子书库误绑公开仓库 | `apps/groveread/src/js/sync-repo.js` 在连接及每次读写前双节点强校验 `GET /repos/{owner}/{repo}` 返回 `private === true`，非私有仓库硬拦截；单本上限 `20 MB` |
+| API 劫持与 Service Worker 越权缓存 | 全部同步模块硬编码 `https://api.github.com`（截断 Gist 原文仅信任 `gist.githubusercontent.com` / `api.github.com`）；`sw.js` 仅缓存同源 `GET`，显式跳过一切跨源请求 |
+| 电子书恶意脚本 XSS 与内存泄漏 | `parser-epub.js` 严格剥离 `<script>`/`<iframe>`/`<object>`/`<embed>`/`<link>`/`<style>`、`on*` 事件与 `javascript:` 协议，关闭书籍统一 `URL.revokeObjectURL`；`parser-txt.js` 与 `hub-app.js` 全量 HTML 转义 |
+| 本地静态服务路径穿越 | `src/scripts/start-local.ps1` 拒绝盘符绝对路径并验证标准化完整路径以 `$RootWithSep` 开头，越权请求直接返回 `403 Forbidden` |
+| 误改动隔离工作区或误推送远端 | 遵循上级工作台红线严禁触碰外部隔离参考工作区，原备份 `../GroveDay_Program` 保持只读存档；未经用户明确批准严禁 `git push` |

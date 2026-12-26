@@ -18,6 +18,17 @@
       || rawUrl.startsWith('https://api.github.com/');
   }
 
+  function getParentHub() {
+    try {
+      if (window.parent && window.parent !== window && window.parent.GroveHub) {
+        return window.parent.GroveHub;
+      }
+    } catch (e) {
+      // Cross-origin frame guard
+    }
+    return null;
+  }
+
   function defaultConfig() {
     return {
       reuseGistToken: true,
@@ -144,17 +155,25 @@
       return (this.config && this.config.token ? this.config.token : '').trim();
     }
 
+    isInHub() {
+      return Boolean(getParentHub());
+    }
+
     getConfig() {
       return Object.assign(defaultConfig(), this.config);
     }
 
     isConfigured() {
+      if (this.isInHub()) return true;
       return this._getEffectiveToken().length > 0;
     }
 
     getState() {
+      const inHub = this.isInHub();
       const configured = this.isConfigured();
       return {
+        inHub,
+        mode: inHub ? 'in-app' : 'gist',
         configured,
         status: configured ? (this.status === 'disconnected' ? 'idle' : this.status) : 'disconnected',
         lastError: this.lastError,
@@ -363,6 +382,49 @@
       this._emit();
 
       try {
+        // Mode A (Preferred inside GroveHub): instant offline-capable in-app preview
+        const hub = getParentHub();
+        if (hub && typeof hub.previewGroveDayEntry === 'function') {
+          const hubRes = await hub.previewGroveDayEntry(targetDate, READING_HABIT_ID);
+          const readingHabit = (hubRes && hubRes.habit) || null;
+          const threshold = Math.max(Number(readingHabit && readingHabit.threshold) || DEFAULT_READING_THRESHOLD, 1);
+          const existingEntry = (hubRes && hubRes.existingEntry) || null;
+          const existingMinutes = existingEntry ? (Number(existingEntry.value) || 0) : 0;
+          const existingNote = existingEntry ? String(existingEntry.note || '') : '';
+
+          const suggestedMinutes = Math.max(existingMinutes, safeReaderMinutes);
+          const resultingStatus = suggestedMinutes >= threshold ? 'completed' : 'sprout';
+          const growthLevel = fallbackComputeGrowthLevel(suggestedMinutes, threshold);
+          const suggestedNote = existingNote || (cleanTitles.length ? `阅读《${cleanTitles.join('》《')}》` : '');
+
+          this.status = 'idle';
+          this.lastError = '';
+          this._emit();
+
+          return {
+            mode: 'in-app',
+            source: 'in-app',
+            date: targetDate,
+            gistId: '',
+            gistUrl: '',
+            username: '',
+            habit: readingHabit,
+            threshold,
+            readerMinutes: safeReaderMinutes,
+            existingEntry,
+            existingMinutes,
+            existingNote,
+            suggestedMinutes,
+            suggestedNote,
+            resultingStatus,
+            growthLevel,
+            willGrowTree: resultingStatus === 'completed',
+            hasExistingEntry: !!existingEntry,
+            wasDeletedPreviously: false
+          };
+        }
+
+        // Mode B (Standalone fallback outside GroveHub): direct GitHub Gist preview
         const { remoteGist, payload } = await this._fetchAndDecryptGroveDayGist();
 
         const habits = Array.isArray(payload.habits) ? payload.habits : [];
@@ -435,6 +497,58 @@
       this._emit();
 
       try {
+        // Mode A (Preferred inside GroveHub): instant offline-capable in-app planting
+        const hub = getParentHub();
+        if (hub && typeof hub.syncToGroveDay === 'function') {
+          const hubRes = await hub.syncToGroveDay({
+            date: targetDate,
+            habitId: READING_HABIT_ID,
+            value: finalMinutes,
+            subTag: null,
+            note: finalNote,
+            preserveExistingNote: true
+          });
+
+          if (GroveRead.Storage && typeof GroveRead.Storage.markGroveDaySynced === 'function') {
+            await GroveRead.Storage.markGroveDaySynced(targetDate, finalMinutes);
+          }
+
+          const entry = (hubRes && hubRes.entry) || buildReadingEntry({
+            date: targetDate,
+            minutes: finalMinutes,
+            note: finalNote
+          });
+
+          this.config.lastSyncedAt = new Date().toISOString();
+          this._saveConfig();
+
+          this.status = 'synced';
+          this.lastError = '';
+          this._emit();
+
+          if (GroveRead.App && typeof GroveRead.App.refreshReadingLogs === 'function') {
+            await GroveRead.App.refreshReadingLogs();
+          } else if (GroveRead.HubBridge && typeof GroveRead.HubBridge.notifySummaryChanged === 'function') {
+            GroveRead.HubBridge.notifySummaryChanged();
+          }
+
+          return {
+            ok: true,
+            via: 'in-app',
+            mode: 'in-app',
+            entry,
+            gistId: '',
+            gistUrl: '',
+            username: '',
+            syncedMinutes: finalMinutes,
+            status: entry.status,
+            growthLevel: entry.growthLevel,
+            syncedToCloud: Boolean(hubRes && hubRes.syncedToCloud),
+            lastSyncedAt: this.config.lastSyncedAt
+          };
+        }
+
+        // Mode B (Standalone fallback outside GroveHub): direct GitHub Gist update
         // 1. Read & decrypt latest GroveDay Gist to prevent race overwrites
         const { remoteGist, payload } = await this._fetchAndDecryptGroveDayGist();
 
