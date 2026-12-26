@@ -166,4 +166,4 @@ $$\text{kcal/min} = \frac{\text{MET} \times 3.5 \times \text{weightKg}}{200}$$
 | API 劫持与 Service Worker 越权缓存 | 全部同步模块硬编码 `https://api.github.com`（截断 Gist 原文仅信任 `gist.githubusercontent.com` / `api.github.com`）；`sw.js` 仅缓存同源 `GET`，显式跳过一切跨源请求 |
 | 电子书恶意脚本 XSS 与内存泄漏 | `parser-epub.js` 严格剥离 `<script>`/`<iframe>`/`<object>`/`<embed>`/`<link>`/`<style>`、`on*` 事件与 `javascript:` 协议，关闭书籍统一 `URL.revokeObjectURL`；`parser-txt.js` 与 `hub-app.js` 全量 HTML 转义 |
 | 本地静态服务路径穿越 | `src/scripts/start-local.ps1` 拒绝盘符绝对路径并验证标准化完整路径以 `$RootWithSep` 开头，越权请求直接返回 `403 Forbidden` |
-| 误改动隔离工作区或误推送远端 | 遵循上级工作台红线严禁触碰外部隔离参考工作区，原备份 `../GroveDay_Program` 保持只读存档；未经用户明确批准严禁 `git push` |
+| 误改动隔离工作区或误推送远端 | 遵循上级工作台红线严禁触碰外部隔离参考工作区；原独立森屿目录已完整合并至 `apps/groveday/` 并清理归档，后续新个人应用/子模块统一归置在本项目目录管理；未经用户明确批准严禁 `git push` |

@@ -3,7 +3,7 @@
 一款**零成本、零构建、零广告、离线优先**的三合一森系个人跨端 PWA，在同一套温润纸墨森系界面下统一承载 **「森屿」习惯森林**、**「燃林」科学健身记录** 与 **「栖页」离线个人阅读器**，适配桌面宽屏、iPad 横屏与 iPhone 单手使用，并支持一次配置 GitHub 私有云同步与双模实时联动种树。
 
 * **在线访问地址（GitHub Pages）**：https://rootsign1.github.io/GroveHub/
-* **项目文档入口**：[AGENTS.md](AGENTS.md) · [HANDOFF.md](HANDOFF.md) · [完整设计与架构蓝图](work/design/design_plan.md) · [验证报告](results/verification_summary.md)
+* **项目文档入口**：[AGENTS.md](AGENTS.md) · [HANDOFF.md](HANDOFF.md) · [完整设计与架构蓝图](work/design/design_plan.md) · [2026-12-26 工作日志](work/notes/worklog_2026-12-26.md) · [验证报告](results/verification_summary.md)
 
 ---
 
@@ -44,8 +44,10 @@
 | `apps/groveday/` | 子应用 1：森屿 | 2.5D 习惯森林完整源码、图标与 `hub-bridge.js` 桥接 |
 | `apps/grovefit/` | 子应用 2：燃林 | 科学健身记录（9 个核心/引擎/同步/UI 脚本与 `fit.css`） |
 | `apps/groveread/` | 子应用 3：栖页 | 个人森系阅读器（15 个解析/存储/同步/阅读脚本、双样式表与图标） |
-| `work/design/design_plan.md` | 设计归档文档 | 统一架构、数据模型、ACSM 公式、同步协议与安全边界规格 |
+| `work/design/design_plan.md`、`work/notes/` | 设计与工作日志归档 | 统一架构、数据模型、ACSM 公式、同步协议、安全边界与迭代工作日志 |
 | `results/verification_summary.md` | 独立验收证据 | 多端视口、功能联动、协议安全与离线缓存验证记录 |
+
+> **目录归置说明**：原独立森屿目录已完整合并至 `apps/groveday/` 并清理归档；后续新个人应用与子模块统一归置在本项目目录集中管理。
 
 ---
 

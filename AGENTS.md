@@ -8,7 +8,7 @@
 
 1. 先读 [README.md](README.md)（三合一产品概览、目录映射、本地运行、统一云同步与隐私分层说明）。
 2. 再读 [work/design/design_plan.md](work/design/design_plan.md)（森间统一外壳协议、森屿 / 燃林 / 栖页模块设计、ACSM METs 热量模型、双模实时种树与统一云同步架构及安全边界）。
-3. 核对 [results/verification_summary.md](results/verification_summary.md)（如已生成）与当前仓库状态（`git status -sb`），如有交接文档亦先阅读 `HANDOFF.md`。
+3. 核对 [results/verification_summary.md](results/verification_summary.md)（如已生成）、[HANDOFF.md](HANDOFF.md)、最新工作日志（如 [work/notes/worklog_2026-12-26.md](work/notes/worklog_2026-12-26.md)）与当前仓库状态（`git status -sb`）。
 
 ## 关键架构与维护红线
 
@@ -32,7 +32,7 @@
    - **栖页私有电子书仓库强校验**：通过 `apps/groveread/src/js/sync-repo.js` 连接、上传、下载、列举或删除电子书前，必须通过 `verifyPrivateRepo()` 校验目标仓库 `data.private === true`，非私有仓库一律硬拦截拒绝；单本电子书大小严格限制 `≤ 20 MB`，超大书籍仅留本机离线缓存。
    - **API 白名单**：所有同步与桥接模块仅直连官方 `https://api.github.com`（及受信任的 `https://gist.githubusercontent.com/` 截断 Gist 原文），严禁加入第三方中转或允许通过 URL 参数重定向 API 地址。
    - **严格手动确认的森屿种树联动**：燃林与栖页向森屿写入运动/阅读记录（无论走森间内联实时直连 `window.parent.GroveHub` 还是独立模式私有 Gist 回退），均必须**严格手动触发**（用户弹窗预览并确认后才写入 `${date}__exercise` 或 `${date}__reading`），绝不后台自动改写，且必须无损保留森屿既有其他习惯、历史打卡、手写笔记与设置。
-   - **历史备份目录与外部隔离工作区红线**：`../GroveDay_Program` 仅保留为合并前的只读历史存档，不再作为主开发目录；同时严格遵循上级工作台隔离红线，**严禁对任何外部只读参考工作区执行写、改、删、移动、重命名或可能改写 `.git/index` 的命令**。
+   - **统一项目目录与外部隔离工作区红线**：原独立森屿目录已完整合并至 `apps/groveday/` 并清理归档；**后续新个人应用与子模块统一归置在本项目目录（`apps/<subapp>/`）集中管理**。同时严格遵循上级工作台隔离红线，**严禁对任何外部只读参考工作区执行写、改、删、移动、重命名或可能改写 `.git/index` 的命令**。
    - **未经用户明确批准严禁 `git push`**：任何情况下不得擅自向远端推送；获批推送前必须复核暂存文件、确认无隐私/书籍/个人路径泄露并核验目标仓库可见性。
 
 4. **产品纯粹性与前端工程防踩坑约定**：
