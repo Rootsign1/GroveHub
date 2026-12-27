@@ -103,6 +103,27 @@
     }
   };
 
+  const DRAW_COLOR_ORDER = ['ink', 'cinnabar', 'pine', 'ginkgo', 'indigo', 'plum'];
+
+  const DRAW_COLORS = {
+    ink:      { id: 'ink',      name: '森墨',   light: '#2c3e32', dark: '#e8e0d2', adaptive: true },
+    cinnabar: { id: 'cinnabar', name: '朱砂红', light: '#c64b3c', dark: '#e47263' },
+    pine:     { id: 'pine',     name: '林绿',   light: '#3f7a52', dark: '#72b887' },
+    ginkgo:   { id: 'ginkgo',   name: '银杏金', light: '#d99b26', dark: '#ecc056' },
+    indigo:   { id: 'indigo',   name: '青黛蓝', light: '#3b78a8', dark: '#72add9' },
+    plum:     { id: 'plum',     name: '梅绯紫', light: '#9a5684', dark: '#cc88b7' }
+  };
+
+  const DRAW_DEFAULTS = {
+    tool: 'pen',
+    color: 'ink',
+    customColor: '#c64b3c',
+    penWidth: 2.8,
+    highlighterWidth: 18,
+    highlighterAlpha: 0.34,
+    showSketches: true
+  };
+
   const DEFAULT_SETTINGS = {
     appName: '栖页',
     theme: 'paper',
@@ -114,7 +135,13 @@
     dualPageOnWide: true,
     indentFirstLine: true,
     dailyGoalMinutes: 20,
-    shelfSort: 'recent'
+    shelfSort: 'recent',
+    showSketches: true,
+    drawTool: 'pen',
+    drawColor: 'ink',
+    drawCustomColor: '#c64b3c',
+    drawPenWidth: 2.8,
+    drawHighlighterWidth: 18
   };
 
   function pad2(n) {
@@ -382,6 +409,9 @@
     THEMES,
     FONT_FAMILIES,
     HIGHLIGHT_COLORS,
+    DRAW_COLOR_ORDER,
+    DRAW_COLORS,
+    DRAW_DEFAULTS,
     DEFAULT_SETTINGS,
     pad2,
     toDateStr,

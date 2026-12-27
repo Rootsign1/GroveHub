@@ -1,4 +1,4 @@
-const CACHE_NAME = 'grovehub-cache-v2';
+const CACHE_NAME = 'grovehub-cache-v3';
 
 const ASSETS = [
   // Root GroveHub shell
@@ -49,6 +49,7 @@ const ASSETS = [
   './apps/groveread/assets/icons/icon-512.png',
   './apps/groveread/src/css/style.css',
   './apps/groveread/src/css/reader.css',
+  './apps/groveread/src/css/reader-draw.css',
   './apps/groveread/src/js/models.js',
   './apps/groveread/src/js/storage.js',
   './apps/groveread/src/js/crypto.js',
@@ -61,6 +62,7 @@ const ASSETS = [
   './apps/groveread/src/js/sync-gist.js',
   './apps/groveread/src/js/sync-repo.js',
   './apps/groveread/src/js/sync-groveday.js',
+  './apps/groveread/src/js/reader-draw.js',
   './apps/groveread/src/js/reader-view.js',
   './apps/groveread/src/js/app.js',
   './apps/groveread/src/js/hub-bridge.js'

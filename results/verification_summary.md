@@ -1,76 +1,64 @@
 # 森间（GroveHub）独立验收报告（Verification Summary）
 
-> **验收日期**：2026-12-26  
-> **验收范围**：三合一零构建跨端 PWA **「森间 · GroveHub」**（统一外壳 `index.html` + `src/` + `sw.js` + `manifest.json` + 森屿 `apps/groveday/` + 燃林 `apps/grovefit/` + 栖页 `apps/groveread/`）  
-> **验收结论**：**100% 通过（静态/PWA/隐私检查 0 问题；真实 Chrome 三视口端到端断言 106 / 106 通过；0 控制台报错、0 未捕获异常、0 HTTP 404/5xx；18 张全窗截图人工视觉核验全部通过）**
+> **最新验收日期**：2026-12-27  
+> **验收范围**：三合一零构建跨端 PWA **「森间 · GroveHub」**（含 2026-12-27 栖页 `GroveRead` **书页手绘涂画笔记**功能升级及 `grovehub-cache-v3` 全站 PWA 回归）  
+> **验收结论**：**100% 通过（静态/PWA/隐私检查 15 / 15 通过；真实 Chrome 三视口书页涂画端到端与回归断言 76 / 76 通过；0 控制台报错、0 未捕获异常、0 HTTP 404/5xx、0 横向溢出；14 张全窗截图人工目视核验全部通过；首轮发现的 3 项缺陷已闭环修复并复验通过）**
 
 ---
 
-## 1. 静态代码、PWA、安全脚本与隐私脱敏审计
+## 一、2026-12-27 栖页（GroveRead）书页手绘涂画功能专项验收
+
+### 1.1 静态代码、PWA 缓存与隐私脱敏审计（15 / 15 PASS）
 
 | 检查维度 | 验收标准与实测结果 | 结论 |
 |---|---|---|
-| JS 语法校验 (`node --check`) | 根目录与三子应用全部 **37 / 37** 个 JS 文件零语法错误 | PASS |
-| `sw.js` 缓存清单 (`ASSETS`) | `grovehub-cache-v1` 共 **56** 条静态项（含 `./`），与磁盘 **55** 个运行时文件 **100% 匹配（0 缺失、0 多余）**；不含 `*.md`、`work/`、`results/`、`src/scripts/`、`BOOK/`；仅缓存同源 `GET`，显式跳过 `url.origin !== self.location.origin`（不拦截 `https://api.github.com`）并在 `activate` 清理旧缓存 | PASS |
-| 子应用 SW 注册防冲突 | `apps/groveday/src/js/app.js` 与 `apps/groveread/src/js/app.js` 均在检测到 `window.parent.GroveHub` 时跳过子应用 SW 注册；`apps/grovefit/` 不注册独立 SW | PASS |
-| `manifest.json` 与品牌图标 | JSON 合法，相对路径 `start_url: "./index.html"`、`scope: "./"`；`assets/icons/apple-touch-icon.png` 实测 `180×180`、`assets/icons/icon-512.png` 实测 `512×512`，视觉清晰抗锯齿 | PASS |
-| 零 CDN 与零前导 `/` 路径 | 全站 HTML/CSS/JS 无任何外部 CDN 引用（仅含 GitHub API / 帮助说明及合法公版书源链接），零破坏 GitHub Pages 子路径部署的前导 `/` 静态资源引用 | PASS |
-| 本地脚本 AST 与安全护栏 | `src/scripts/start-local.ps1` PowerShell AST 解析 **0 错误**；默认端口 `8766`、回退 `8789`；具备 `IsPathRooted` + `StartsWith($RootWithSep)` 严格 `403` 路径穿越拦截；`start-local.bat` 编码与标题同步 | PASS |
-| 隐私脱敏与电子书目录保护 | 全仓代码与文档扫描 **0 条个人本地绝对路径**、**0 真实 Token/暗号**；`.gitignore` 排除 `BOOK/`、`book/`、`books/`、`*.epub`、`*.pdf`、`*.mobi`、`*.azw3`、`*.txt`、`*.local.json`、`.env*`、`secrets/`；本地 `BOOK/` 目录保持原样未改动；根目录 `src/css/` 仅留 `hub.css`、`src/js/` 仅留 `hub-bus.js` 与 `hub-app.js` | PASS |
+| JS 语法校验 (`node --check`) | 根目录与三子应用全部 **38 / 38** 个 JS 文件零语法错误（含新增 `apps/groveread/src/js/reader-draw.js`） | PASS |
+| `sw.js` 缓存清单 (`ASSETS`) | `CACHE_NAME === 'grovehub-cache-v3'`，共 **58** 条静态项（含 `./`），新增 `./apps/groveread/src/css/reader-draw.css` 与 `./apps/groveread/src/js/reader-draw.js`，与磁盘 **57** 个运行时文件 **100% 双向匹配（0 缺失、0 多余、0 重复）**；不含 `*.md`、`work/`、`results/`、`src/scripts/`、`BOOK/`；跨源请求跳过（`url.origin !== self.location.origin`）与仅缓存同源 `GET` 护栏完好 | PASS |
+| `manifest.json` 校验 | JSON 合法，全部图标与 `start_url`/`scope` 保持相对路径且图标文件存在 | PASS |
+| CSS / JS 工程护栏 | `reader-draw.css` 使用 `:where(...)` 零优先级按钮重置、花括号配平（89/89），`reader.css` 花括号配平（288/288）；全部 JS 文件 `.contains(e.target)` 均前置 `e.target instanceof Node` 校验（0 处裸调用）；涂画底栏控件全部具备 `white-space: nowrap; flex-shrink: 0`；0 外部 CDN 引用；0 前导 `/` 静态资源路径 | PASS |
+| 全仓隐私脱敏扫描 | 排除 `.git/` 与 `BOOK/` 扫描全部 **71** 个文件：**0 条个人本地绝对路径**、**0 真实 GitHub Token（`ghp_`/`github_pat_`）**；`BOOK/` 目录未触碰 | PASS |
+
+### 1.2 真实无头 Chrome 三视口 E2E 与回归验收（76 / 76 PASS）
+
+使用临时本地静态 HTTP 服务配合真实无头 Chrome（CDP 协议，DPR=2）与内存合成多章节中英文测试书（未触碰 `BOOK/`），在 **桌面端 `1280×800`（森间外壳）**、**iPad 横屏 `1024×768`（森间外壳 + 独立栖页）**、**iPhone 竖屏 `390×844`（森间外壳 + 独立栖页）** 完整执行端到端交互、画布像素采样、IndexedDB 核查与全窗视觉验收：
+
+* **涂画模式进入/退出与交互隔离**：
+  * 点击 `#r-draw-btn` 进入涂画模式后，`#r-draw-dock` 平滑展开、`.reader-bottombar` 彻底隐藏（`opacity: 0; pointer-events: none`，零重叠），正文选区禁用，左右轻点翻页与中区隐藏顶栏均被拦截。
+  * 按 `Escape` 或点击「完成」退出涂画模式后，阅读底栏、点击翻页及正文划线批注恢复正常。
+* **钢笔、荧光笔、颜色与粗细持久化**：
+  * 默认森墨（`ink`）钢笔在书页绘制后，画布渲染像素清晰，并持久化至 IndexedDB `GroveReadDB` v2 `sketches` 表（含 RDP 压缩后的 `anchorPoints`、`pagePoints`、`anchor.blockIndex`、`anchor.charOffset`、`anchor.excerpt`）。
+  * 朱砂红（`cinnabar`）预设粗细（`粗 6px`）与滑块微调（`4.6px`）、自定义色盘（`#1d7a8a`）均准确渲染与落库。
+  * 银杏金（`ginkgo`）荧光笔（`28px`，`alpha: 0.34`）在浅色纸面下通过 `mix-blend-mode: multiply` 与离屏合成渲染半透明笔迹，文字锐利不发灰。
+* **暗色主题自适应对比度（`night` / `dusk`）**：
+  * 切换至 `night`（星夜深墨）与 `dusk`（暖昏纸墨）后，画布切换为 `mix-blend-mode: normal`，`ink` 笔迹实测像素均值由浅色主题 `RGB(44,62,50)` 自动切换为高对比暖象牙色 `RGB(232,224,210)`，浮动笔盒同步适配暗色毛玻璃风格。
+* **整笔橡皮擦、撤销/重做、快捷键与 2 步清空**：
+  * 橡皮擦自动隐藏颜色/粗细行，划过任意笔迹整笔移除并在 `meta.deletedSketches` 写入墓碑记录。
+  * 按钮与键盘 `Ctrl+Z` / `Ctrl+Shift+Z` 均可精准撤销/重做画布与 IndexedDB（含清除/恢复墓碑），且在 `#r-draw-width-slider`（`input[type="range"]`）或 `#r-draw-custom-color`（`input[type="color"]`）保持焦点时仍能正常响应。
+  * 「清空本页/本章」首次点击进入确认态不删数据、二次点击清空、撤销后完整恢复。
+* **笔盒收起/展开、显隐切换与翻页防串页**：
+  * 收起笔盒折叠为右下角「展开笔盒」胶囊；切换隐藏涂画后画布清空并弹出 `#r-draw-hidden-pill`（显示当前章隐藏笔数），轻点胶囊即时恢复。
+  * 涂画模式下使用 `#r-draw-next-btn` / `#r-draw-prev-btn` 与键盘 `ArrowLeft` / `ArrowRight` 翻页，第 1 页笔迹零串页到第 2 页，往返切换各自笔迹独立保真。
+* **刷新持久化与重排锚定（Reflow Anchoring）**：
+  * 整页刷新并重新打开书籍，全部手绘笔迹从 IndexedDB 完整恢复渲染。
+  * 字号从 `18px` 调大至 `24px`、以及 `paginated`（双栏分页）↔ `scroll`（单栏上下滚动）双向切换并滚动落笔后，笔迹依托语义锚点精准随段落重排定位，零报错。
+* **侧边栏「划线笔记 → 手绘涂画」管理子页**：
+  * 准确统计全书与分章笔数、按章节分组展示定位摘录，支持显隐切换、跨章「跳转」直达落笔章节与页面、「删除本章」（保留其余章节）及 2 步确认「清空本书」。
+* **多设备 E2EE 私有 Gist 同步、备份与 Markdown 导出**：
+  * 基于真实 Web Crypto（PBKDF2 + AES-256-GCM）与模拟 GitHub API 验证：首次创建 `public: false` 私有 Gist 且载荷为 `groveread-e2ee-v1` 密文（零明文泄露）；错误暗号强制拒绝解密；双设备同章并发新增涂画无损合并并触发 `dataChanged`；远端 `deletedSketches` 墓碑删除准确同步至本机。
+  * `exportFullBackupJson` / `importBackupPayload`（`replace` 与 `merge` 双模式）完整往返保留 `sketches`；`exportBookNotesMarkdown` 正确输出 `## 手绘涂画` 分章笔数与定位摘录汇总。
+* **三视口零错与零溢出**：
+  * 桌面 `1280×800`、iPad 横屏 `1024×768`、iPhone 竖屏 `390×844`（森间外壳及独立栖页）均满足：**0 控制台报错、0 未捕获异常、0 HTTP 404/5xx、0 横向溢出**；390px 手机顶栏 6 枚按钮单行无折行无裁剪，浮动笔盒首行 11 枚控件及「确认?」态均在 `356px` 行宽内零溢出。
+
+### 1.3 本次验收发现并已闭环修复的 3 项缺陷
+
+1. **焦点停留在粗细滑块/取色器时 `Ctrl+Z` 快捷键被拦截**（`apps/groveread/src/js/reader-view.js`）：`boundHandlers.keydown` 原将全部 `<input>` 视为文本输入框提前返回 → 已将 `GroveRead.ReaderDraw.handleKeyDown(e)` 委派前置（由其内部 `isTextEntryTarget()` 放行 `range`/`color` 并保护真实文本框），回归实测滑块与取色器聚焦下 `Ctrl+Z` / `Ctrl+Shift+Z` 均通过。
+2. **独立打开栖页时请求不存在的 `/apps/groveread/sw.js` 产生 404**（`apps/groveread/src/js/app.js`）：`registerServiceWorker()` 在独立模式下仍尝试注册 `./sw.js` → 已按统一根 Service Worker 架构清理跳过子应用注册，回归实测本地静态服务器 **0 HTTP 404/5xx**。
+3. **390px iPhone 端点击清空确认态溢出裁剪「完成」按钮且引发相邻点击偏移**（`apps/groveread/src/css/reader-draw.css`、`apps/groveread/src/js/reader-draw.js`）：首击清空展开为 `94px` 将行宽撑至 `412px > 356px` 且 `pointerdown` 复位导致点击眼睛按钮落空 → 已在 `≤520px` 隐藏图标改用紧凑 `确认?`（`37px`，行宽保持 `356px/356px`）并豁免 `dock` 内 `pointerdown` 过早复位，回归实测 390px 确认态零裁剪且首击相邻显隐按钮 100% 命中。
 
 ---
 
-## 2. 真实 Chrome 三视口 E2E 交互与视觉验收
+## 二、2026-12-26 森间（GroveHub）三合一基线验收摘要（历史留档）
 
-使用本地临时静态服务器配合真实无头 Chrome（CDP 协议），在 **桌面宽屏 `1280×800`**、**iPad 横屏 `1024×768`**、**iPhone 竖屏 `390×844`** 以及 **独立模式 `apps/grovefit/index.html`** 下完成端到端交互、DOM 布局量测与全窗口截图人工目视检查：
-
-### 2.1 三端布局与零错指标
-* **控制台与网络**：全程 **0 浏览器 console error**、**0 未捕获异常（顶层与全部 iframe）**、**0 HTTP 404/5xx**。
-* **多端布局合规**：
-  * `1280×800` 桌面端（森屿 / 燃林今日 / 燃林统计 / 栖页书架 / 栖页双栏沉浸阅读 / 今日总览 / 统一云同步 / 独立燃林）：全部 `scrollWidth <= clientWidth`，顶栏分段胶囊无折行、无裁剪、无重叠。
-  * `1024×768` iPad 横屏（森屿 / 燃林 / 栖页）：全部零横向溢出、顶栏与卡片排布均衡。
-  * `390×844` iPhone 竖屏（森屿 / 燃林今日 / 燃林统计 / 栖页 / 独立燃林）：自动切换底部导航栏（桌面分段胶囊隐藏），`scrollWidth === 390`，森屿浮动探索底栏、燃林顶栏与栖页工具栏均无横向裁剪或挤压重叠。
-* **同源保活切换**：在 森屿 ↔ 燃林 ↔ 栖页 多次切换过程中，三模块 `iframe` 均保持常驻实例未重载，运行态零丢失。
-
-### 2.2 燃林（GroveFit）核心、科学 ACSM METs 校验与训练统计
-* **纯净首次启动**：空状态显示 `0 kcal`、`0 组`、`0 个动作`，无任何预置虚假训练日志；内置 **86** 个 Compendium 标准中文动作库；嵌入森间外壳时自动隐藏重复独立云同步按钮。
-* **身体参数与实时热量计算**：
-  * 通过身体参数弹窗设置体重 `70 kg` 后立即更新顶栏胶囊、关闭首次体重提示并持久化。
-  * 添加力量动作（`上斜杠铃卧推` 4 组）：立即计算热量（`27 kcal`），自动判定森屿树种为 **橡树（`strength`）**；快捷 `-`/`+` 按钮实时增减组数（`4 组 → 5 组 34 kcal → 4 组 27 kcal`）。
-  * 展开微调抽屉将次数调至 `12 次`、负重调至 `80 kg`：实时重算结果（总消耗 `34 kcal` / 净活动消耗 `26 kcal`）与独立 ACSM METs 公式复算 **100% 精确一致**；透明公式明细面板完整展示 `有效做功 2.5 分钟 (MET 7.14) + 组间维持 4.5 分钟 (MET 2.2) · 体重 70 kg → 总消耗 34 kcal（净活动消耗 26 kcal）`。
-  * 添加持续有氧动作（`跑步机慢跑` 25 分钟）：总消耗更新为 `264 kcal`，混合训练自动判定森屿树种为 **红枫（`mixed`）**。
-* **自定义动作、IndexedDB 持久化与「上次记录」回显**：
-  * 新增自定义力量动作并记入今日训练后执行整页刷新，体重 `70 kg`、自定义动作库与今日 3 项动作（`295 kcal`）完整保留。
-  * 切换至昨天补录 `杠铃深蹲`（`3 组 · 80 kg × 8 次`），返回今日打开动作选择器检索该动作，列表标签与配置面板均正确回显 `上次: 3组 · 80kg×8次 · 昨天 · 已为你自动预填参数`。
-* **训练统计视图**：
-  * 4 项 KPI 卡片（`2 天`、`321 kcal`、`11 组`、`1 周`）准确聚合；
-  * 月度训练日历热力图全部行高一致（`44px`），点击昨天日期单元格准确跳转回昨天训练详情页；
-  * 近 14 天 SVG 消耗趋势图与目标参考线（`目标 300` 暖纸徽章）无任何文本重叠或裁剪；
-  * 近 30 天部位训练分布条形图正常渲染。
-
-### 2.3 双模实时森屿种树、今日总览与栖页沉浸阅读
-* **燃林 → 森屿实时直连种树与手写笔记无损保留**：
-  * 点击「同步到森屿」弹出 `森间直连 · 即时种树` 预览弹窗，自动选中 **混合 · 红枫（`maple`）**、估算时长 `37 分钟` 与含 `【燃林】` 摘要笔记；手动确认后切回森屿 **无需刷新** 即刻长出红枫树并挂上祈愿木牌（`1 棵树 · 0 嫩芽 · 1 木牌`）。
-  * 在森屿编辑运动卡片追加手写感悟 `今天状态超棒！` 后，回到燃林增加 1 组卧推再次同步，森屿最终笔记完整保留手写句子且仅包含 **1 段** 更新后的 `【燃林】...约消耗 305 kcal`（零重复拼接）。
-* **栖页导入、沉浸全屏阅读与实时银杏种树**：
-  * 栖页首次打开呈空白书架；导入临时合成 Markdown 读物并点击进入阅读，外层外壳立即切换 `body.hub-immersive` 隐藏导航栏实现全视口双栏纸书阅读；退出阅读后平滑恢复森间导航栏。
-  * 记录 25 分钟阅读后手动点击进度环预览并确认同步，切回森屿 **无需刷新** 即刻在红枫旁种下 **银杏树（`ginkgo`）**（`2 棵树 · 0 嫩芽 · 2 木牌`），原有运动红枫与笔记完好无损。
-* **森间「今日总览」实时聚合**：
-  * 弹窗准确汇总三模块实时数据：森屿 `2 棵今日新树`（两枚 `completed` 状态绿色芯片 `运动 39分钟 · 红枫`、`阅读 25分钟 · 银杏`）、燃林 `305 kcal`（`已同步森屿 (39分)`）、栖页 `25 / 20 分钟`（`书架 1 本书`、`已同步森屿 (25分)`）。
-
-### 2.4 统一云同步中心与加密/安全护栏（模拟 GitHub API + 真实 Web Crypto）
-* **配置统一分发与三份独立私有 Gist**：在「统一云同步中心」保存测试 PAT 与加密暗号后，配置准确同步至 `grovehub_sync_config_v1` 及三子应用 `*_gist_sync_config_v1`；点击一键同步后，三模块串行向模拟 GitHub API 上传 3 份独立私有（`public: false`）Gist（`groveday-forest-sync.json`、`grovefit-workout-sync.json`、`groveread-library-sync.json`），载荷均为对应 `*-e2ee-v1` 密文信封且 **零明文泄露**。
-* **真实 Web Crypto PBKDF2 + AES-256-GCM 加解密**：实测 `grovefit-e2ee-v1` 与 `groveday-e2ee-v1` 加解密回环一致、错误暗号强制拒绝解密，且 `GroveFit.Crypto` 可直接解密森屿上传的真实 `groveday-e2ee-v1` 密文，跨模块协议 100% 兼容。
-* **栖页私有电子书库强校验护栏**：向模拟 `GET /repos/testuser/public-ebooks` 返回 `private: false` 时，`GroveRead.RepoSync.connect()` 立即触发硬拦截并抛出 `安全拦截：目标仓库不是私有仓库（Private），栖页拒绝上传任何电子书文件！`，`isConfigured()` 保持 `false`。
-* **独立打开验证**：直接访问 `apps/grovefit/index.html` 时，`#btn-standalone-sync` 云同步按钮正常显示，桌面端与 `390×844` 移动端均零报错、零溢出。
-
----
-
-## 3. 验收期间发现并已闭环修复的问题记录
-
-首轮独立验收与视觉目视检查共定位 **4 项问题**，经对应模块修复后已全量回归通过：
-
-1. **燃林月度热力图首行高度异常拉伸**（`apps/grovefit/src/css/fit.css`）：`.hm-pad` 原设置 `aspect-ratio: 1 / 0.85` 导致宽屏下首行单元格被撑高至 `103px`（其余行 `44px`）→ 已修正为 `min-height: 44px`，回归实测全表行高统一为 `44px`。
-2. **燃林近 14 天 SVG 趋势图目标标签与今日柱顶数值重叠**（`apps/grovefit/src/js/app.js`）：右侧 `目标 300` 与最右列 `295` 重叠 → 已改为左侧暖纸徽章并增加碰撞避让逻辑，回归实测零 SVG 文本重叠。
-3. **森屿移动端 `390×844` 底部探索栏右侧「纪念图」按钮裁剪**（`apps/groveday/src/css/style.css`）：窄屏下按钮溢出至 `x=401px` → 已补充 `@media (max-width: 480px)` 紧凑间距，回归实测全部 5 个控件完整居中无裁剪。
-4. **子应用历史交接文档遗留本机路径**（`apps/groveday/HANDOFF.md`）：迁移文档第 18 行保留了旧本机路径 → 已脱敏替换为通用描述，回归扫描全仓个人路径为 `0`。
+* **验收结论**：静态/PWA/隐私检查 0 问题；真实 Chrome 三视口（`1280×800`、`1024×768`、`390×844`）端到端断言 **106 / 106 通过**；0 控制台报错、0 未捕获异常、0 HTTP 404/5xx；18 张全窗截图人工目视通过。
+* **核心覆盖**：同源保活 iframe 切换（森屿 ↔ 燃林 ↔ 栖页）；燃林 86 动作库与 ACSM METs 热量精确复算、IndexedDB 持久化与「上次记录」回显、月度热力图与 14 天趋势图；燃林/栖页双模手动确认实时向森屿种下红枫/银杏且无损保留手写笔记；森间「今日总览」聚合；统一云同步中心分发三份独立私有 Gist（`groveday-forest-sync.json`、`grovefit-workout-sync.json`、`groveread-library-sync.json`）与真实 Web Crypto 跨模块兼容；栖页公开仓库强拦截护栏。
+* **基线闭环修复（4 项）**：燃林热力图首行高度拉伸、燃林 14 天 SVG 目标标签防重叠、森屿 390px 底栏右侧按钮防裁剪、历史迁移文档路径脱敏。

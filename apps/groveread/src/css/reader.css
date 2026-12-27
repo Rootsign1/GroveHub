@@ -273,6 +273,7 @@
   right: 0;
   z-index: 25;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -292,6 +293,12 @@
   transform: translateY(-110%);
   opacity: 0;
   pointer-events: none;
+}
+
+.reader-view.reader-draw-active .reader-topbar {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .reader-top-left {
@@ -447,6 +454,7 @@
   border: 1px solid transparent;
   font-size: 14px;
   font-weight: 700;
+  white-space: nowrap;
   flex-shrink: 0;
   transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
@@ -1065,8 +1073,19 @@
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
 }
 
+.reader-view.reader-draw-active .reader-content {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .reader-view.reader-chrome-hidden .reader-bottombar {
   transform: translateY(115%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.reader-view.reader-draw-active .reader-bottombar {
+  transform: translateY(110%);
   opacity: 0;
   pointer-events: none;
 }
@@ -1721,11 +1740,20 @@
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.reader-drawer-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .reader-drawer-count {
   font-size: 12px;
   color: var(--r-sub);
+  white-space: nowrap;
 }
 
 .reader-drawer-primary-btn {
@@ -1739,10 +1767,101 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .reader-drawer-primary-btn:hover {
   background: var(--r-accent-hover);
+}
+
+/* Highlights / Sketches Segmented Sub-tabs inside Notes Drawer Tab */
+.reader-notes-subtabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+  padding: 4px;
+  margin-bottom: 12px;
+  border-radius: 11px;
+  background: var(--r-panel-soft);
+  border: 1px solid var(--r-border);
+}
+
+.reader-notes-subtab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--r-sub);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.reader-notes-subtab:hover {
+  color: var(--r-fg);
+}
+
+.reader-notes-subtab.active {
+  background: var(--r-panel);
+  color: var(--r-accent);
+  box-shadow: var(--r-shadow-sm);
+}
+
+.reader-sketch-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.reader-sketch-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--r-accent-soft);
+  border: 1px solid var(--r-border);
+  color: var(--r-accent);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.reader-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--r-panel-soft);
+  border: 1px solid var(--r-border);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--r-fg);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.reader-mini-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.reader-mini-btn.is-armed {
+  border-color: var(--r-danger);
+  background: rgba(198, 93, 79, 0.14);
+  color: var(--r-danger);
 }
 
 /* Bookmark & Highlight Cards */
@@ -1842,16 +1961,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.reader-mini-btn {
-  padding: 4px 9px;
-  border-radius: 7px;
-  background: var(--r-panel-soft);
-  border: 1px solid var(--r-border);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--r-fg);
+  flex-shrink: 0;
 }
 
 .reader-mini-btn:hover {
@@ -2044,5 +2154,90 @@
 
   .reader-goal-actions {
     justify-content: flex-end;
+  }
+}
+
+/* Mobile 390px Topbar Width Audit (Back + Title + Today Ring + Draw + Bookmark + Drawer + Aa) */
+@media (max-width: 480px) {
+  .reader-topbar {
+    gap: 5px;
+    padding: calc(max(8px, env(safe-area-inset-top, 0px)))
+             calc(max(8px, env(safe-area-inset-right, 0px)))
+             8px
+             calc(max(8px, env(safe-area-inset-left, 0px)));
+  }
+
+  .reader-top-left {
+    gap: 5px;
+  }
+
+  .reader-back-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .reader-book-title {
+    font-size: 12.5px;
+  }
+
+  .reader-chapter-title {
+    font-size: 10.5px;
+  }
+
+  .reader-top-right {
+    gap: 3px;
+  }
+
+  .reader-ring-pill {
+    height: 32px;
+    padding: 0 7px 0 5px;
+    gap: 3px;
+    font-size: 11px;
+  }
+
+  .reader-ring-svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .reader-icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    font-size: 13px;
+  }
+
+  .reader-icon-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+@media (max-width: 360px) {
+  .reader-topbar {
+    gap: 4px;
+    padding-left: calc(max(6px, env(safe-area-inset-left, 0px)));
+    padding-right: calc(max(6px, env(safe-area-inset-right, 0px)));
+  }
+
+  .reader-top-right {
+    gap: 2px;
+  }
+
+  .reader-ring-pill {
+    height: 30px;
+    padding: 0 5px 0 4px;
+    font-size: 10.5px;
+  }
+
+  .reader-ring-svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .reader-back-btn,
+  .reader-icon-btn {
+    width: 30px;
+    height: 30px;
   }
 }

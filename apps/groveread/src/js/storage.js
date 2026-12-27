@@ -2,7 +2,7 @@
   const GroveRead = (window.GroveRead = window.GroveRead || {});
 
   const DB_NAME = 'GroveReadDB';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const FALLBACK_KEY = 'groveread_local_storage_v1';
 
   function _models() {
@@ -14,6 +14,7 @@
       books: {},
       bookmarks: {},
       highlights: {},
+      sketches: {},
       readingLogs: {},
       meta: {}
     };
@@ -121,6 +122,10 @@
                   const store = db.createObjectStore('highlights', { keyPath: 'id' });
                   store.createIndex('by_bookId', 'bookId', { unique: false });
                 }
+                if (!db.objectStoreNames.contains('sketches')) {
+                  const store = db.createObjectStore('sketches', { keyPath: 'id' });
+                  store.createIndex('by_bookId', 'bookId', { unique: false });
+                }
                 if (!db.objectStoreNames.contains('readingLogs')) {
                   db.createObjectStore('readingLogs', { keyPath: 'date' });
                 }
@@ -157,7 +162,14 @@
           const raw = localStorage.getItem(FALLBACK_KEY);
           if (raw) {
             const parsed = JSON.parse(raw);
-            return Object.assign(_emptyFallbackData(), parsed || {});
+            const merged = Object.assign(_emptyFallbackData(), parsed || {});
+            if (!merged.books || typeof merged.books !== 'object') merged.books = {};
+            if (!merged.bookmarks || typeof merged.bookmarks !== 'object') merged.bookmarks = {};
+            if (!merged.highlights || typeof merged.highlights !== 'object') merged.highlights = {};
+            if (!merged.sketches || typeof merged.sketches !== 'object') merged.sketches = {};
+            if (!merged.readingLogs || typeof merged.readingLogs !== 'object') merged.readingLogs = {};
+            if (!merged.meta || typeof merged.meta !== 'object') merged.meta = {};
+            return merged;
           }
         } catch (e) {}
       }
@@ -248,6 +260,38 @@
       const map = await this._getTombstones(key);
       if (map[id]) {
         delete map[id];
+        await this._saveTombstones(key, map);
+      }
+    }
+
+    async _recordTombstones(key, ids, isoTime) {
+      if (!Array.isArray(ids) || !ids.length) return;
+      const map = await this._getTombstones(key);
+      const ts = isoTime || new Date().toISOString();
+      let changed = false;
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        if (!id) continue;
+        map[id] = ts;
+        changed = true;
+      }
+      if (changed) {
+        await this._saveTombstones(key, map);
+      }
+    }
+
+    async _clearTombstones(key, ids) {
+      if (!Array.isArray(ids) || !ids.length) return;
+      const map = await this._getTombstones(key);
+      let changed = false;
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        if (id && map[id]) {
+          delete map[id];
+          changed = true;
+        }
+      }
+      if (changed) {
         await this._saveTombstones(key, map);
       }
     }
@@ -384,6 +428,7 @@
         for (let i = 0; i < hls.length; i++) {
           await this.deleteHighlight(hls[i].id);
         }
+        await this.clearBookSketches(bookId);
       }
     }
 
@@ -619,6 +664,170 @@
       await this._idbTx('highlights', 'readwrite', (s) => s.delete(id));
     }
 
+    // ==================== Sketches ====================
+
+    async getSketches(bookId) {
+      await this._ready();
+      if (!bookId) return [];
+      let list;
+      if (this.useFallback) {
+        const data = this._readFallback();
+        list = Object.values(data.sketches).filter((sk) => sk && sk.bookId === bookId);
+      } else {
+        list = await this._idbTx('sketches', 'readonly', (s) => s.index('by_bookId').getAll(bookId));
+      }
+      return list.sort((a, b) => {
+        const chDiff = (Number(a.chapterIndex) || 0) - (Number(b.chapterIndex) || 0);
+        if (chDiff !== 0) return chDiff;
+        const timeDiff = (a.createdAt || '').localeCompare(b.createdAt || '');
+        if (timeDiff !== 0) return timeDiff;
+        return (a.id || '').localeCompare(b.id || '');
+      });
+    }
+
+    async getAllSketches() {
+      await this._ready();
+      if (this.useFallback) {
+        const data = this._readFallback();
+        return Object.values(data.sketches);
+      }
+      return this._idbTx('sketches', 'readonly', (s) => s.getAll());
+    }
+
+    async _putSketchRaw(sketch) {
+      if (this.useFallback) {
+        const data = this._readFallback();
+        data.sketches[sketch.id] = sketch;
+        this._writeFallback(data);
+        return sketch;
+      }
+      await this._idbTx('sketches', 'readwrite', (s) => s.put(sketch));
+      return sketch;
+    }
+
+    async saveSketch(sketch) {
+      await this._ready();
+      if (!sketch || !sketch.bookId) {
+        throw new Error('保存涂画失败：缺少书籍 ID。');
+      }
+      const now = new Date().toISOString();
+      const record = Object.assign({}, sketch, {
+        id: sketch.id || _models().uuid('sk'),
+        createdAt: sketch.createdAt || now,
+        updatedAt: now
+      });
+      await this._clearTombstone('deletedSketches', record.id);
+      return this._putSketchRaw(record);
+    }
+
+    async saveSketchesBatch(sketches) {
+      await this._ready();
+      if (!Array.isArray(sketches) || !sketches.length) return [];
+      const now = new Date().toISOString();
+      const records = [];
+      for (let i = 0; i < sketches.length; i++) {
+        const sk = sketches[i];
+        if (!sk || !sk.bookId) continue;
+        records.push(Object.assign({}, sk, {
+          id: sk.id || _models().uuid('sk'),
+          createdAt: sk.createdAt || now,
+          updatedAt: now
+        }));
+      }
+      if (!records.length) return [];
+
+      await this._clearTombstones('deletedSketches', records.map((r) => r.id));
+
+      if (this.useFallback) {
+        const data = this._readFallback();
+        for (let i = 0; i < records.length; i++) {
+          data.sketches[records[i].id] = records[i];
+        }
+        this._writeFallback(data);
+        return records;
+      }
+
+      await this._idbTx('sketches', 'readwrite', (s) => {
+        for (let i = 0; i < records.length; i++) {
+          s.put(records[i]);
+        }
+      });
+      return records;
+    }
+
+    async deleteSketch(id) {
+      await this._ready();
+      if (!id) return;
+      await this._recordTombstone('deletedSketches', id);
+      if (this.useFallback) {
+        const data = this._readFallback();
+        delete data.sketches[id];
+        this._writeFallback(data);
+        return;
+      }
+      await this._idbTx('sketches', 'readwrite', (s) => s.delete(id));
+    }
+
+    async deleteSketchesBatch(ids) {
+      await this._ready();
+      if (!Array.isArray(ids) || !ids.length) return 0;
+      const uniqueIds = [];
+      const seen = new Set();
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        uniqueIds.push(id);
+      }
+      if (!uniqueIds.length) return 0;
+
+      const now = new Date().toISOString();
+      await this._recordTombstones('deletedSketches', uniqueIds, now);
+
+      if (this.useFallback) {
+        const data = this._readFallback();
+        for (let i = 0; i < uniqueIds.length; i++) {
+          delete data.sketches[uniqueIds[i]];
+        }
+        this._writeFallback(data);
+        return uniqueIds.length;
+      }
+
+      await this._idbTx('sketches', 'readwrite', (s) => {
+        for (let i = 0; i < uniqueIds.length; i++) {
+          s.delete(uniqueIds[i]);
+        }
+      });
+      return uniqueIds.length;
+    }
+
+    async clearChapterSketches(bookId, chapterIndex) {
+      await this._ready();
+      const targetCh = Number(chapterIndex);
+      if (!bookId || !Number.isFinite(targetCh)) return 0;
+      const list = await this.getSketches(bookId);
+      const ids = [];
+      for (let i = 0; i < list.length; i++) {
+        const sk = list[i];
+        if (sk && sk.id && (Number(sk.chapterIndex) || 0) === targetCh) {
+          ids.push(sk.id);
+        }
+      }
+      if (!ids.length) return 0;
+      await this.deleteSketchesBatch(ids);
+      return ids.length;
+    }
+
+    async clearBookSketches(bookId) {
+      await this._ready();
+      if (!bookId) return 0;
+      const list = await this.getSketches(bookId);
+      const ids = list.map((sk) => sk && sk.id).filter(Boolean);
+      if (!ids.length) return 0;
+      await this.deleteSketchesBatch(ids);
+      return ids.length;
+    }
+
     // ==================== Reading Logs ====================
 
     async getReadingLog(date) {
@@ -778,19 +987,23 @@
         books,
         bookmarks,
         highlights,
+        sketches,
         readingLogs,
         deletedBooks,
         deletedBookmarks,
-        deletedHighlights
+        deletedHighlights,
+        deletedSketches
       ] = await Promise.all([
         this.getSettings(),
         this.getAllBooks(),
         this.getAllBookmarks(),
         this.getAllHighlights(),
+        this.getAllSketches(),
         this.getAllReadingLogs(),
         this._getTombstones('deletedBooks'),
         this._getTombstones('deletedBookmarks'),
-        this._getTombstones('deletedHighlights')
+        this._getTombstones('deletedHighlights'),
+        this._getTombstones('deletedSketches')
       ]);
 
       return {
@@ -801,10 +1014,12 @@
         books,
         bookmarks,
         highlights,
+        sketches,
         readingLogs,
         deletedBooks,
         deletedBookmarks,
-        deletedHighlights
+        deletedHighlights,
+        deletedSketches
       };
     }
 
@@ -814,6 +1029,7 @@
         data.books = {};
         data.bookmarks = {};
         data.highlights = {};
+        data.sketches = {};
         data.readingLogs = {};
         this._writeFallback(data);
         return;
@@ -822,6 +1038,7 @@
         this._idbTx('books', 'readwrite', (s) => s.clear()),
         this._idbTx('bookmarks', 'readwrite', (s) => s.clear()),
         this._idbTx('highlights', 'readwrite', (s) => s.clear()),
+        this._idbTx('sketches', 'readwrite', (s) => s.clear()),
         this._idbTx('readingLogs', 'readwrite', (s) => s.clear())
       ]);
     }
@@ -845,6 +1062,7 @@
       const mergedDeletedBooks = mergeTombstones(local.deletedBooks, safeRemote.deletedBooks);
       const mergedDeletedBookmarks = mergeTombstones(local.deletedBookmarks, safeRemote.deletedBookmarks);
       const mergedDeletedHighlights = mergeTombstones(local.deletedHighlights, safeRemote.deletedHighlights);
+      const mergedDeletedSketches = mergeTombstones(local.deletedSketches, safeRemote.deletedSketches);
 
       // 1. Merge books by updatedAt, preserving cloud references & latest progress, respecting tombstones
       const bookMap = new Map();
@@ -930,6 +1148,13 @@
         safeRemote.highlights,
         mergedDeletedHighlights,
         (hl) => Boolean(hl && hl.id && hl.bookId)
+      );
+
+      const finalSketches = mergeSimpleEntities(
+        local.sketches,
+        safeRemote.sketches,
+        mergedDeletedSketches,
+        (sk) => Boolean(sk && sk.id && sk.bookId && (Array.isArray(sk.anchorPoints) || Array.isArray(sk.pagePoints)))
       );
 
       // 3. Merge readingLogs per date: max seconds, max seconds per bookId, max groveSyncedMinutes, latest groveSyncedAt
@@ -1027,6 +1252,9 @@
       for (let i = 0; i < finalHighlights.length; i++) {
         await this._putHighlightRaw(finalHighlights[i]);
       }
+      for (let i = 0; i < finalSketches.length; i++) {
+        await this._putSketchRaw(finalSketches[i]);
+      }
       for (let i = 0; i < finalLogs.length; i++) {
         await this._putReadingLogRaw(finalLogs[i]);
       }
@@ -1034,6 +1262,7 @@
       await this._saveTombstones('deletedBooks', mergedDeletedBooks);
       await this._saveTombstones('deletedBookmarks', mergedDeletedBookmarks);
       await this._saveTombstones('deletedHighlights', mergedDeletedHighlights);
+      await this._saveTombstones('deletedSketches', mergedDeletedSketches);
       await this._setMetaRaw('settings', mergedSettings);
 
       return this.exportSyncPayload();
@@ -1043,10 +1272,11 @@
 
     async exportBookNotesMarkdown(bookId) {
       await this._ready();
-      const [book, highlights, bookmarks] = await Promise.all([
+      const [book, highlights, bookmarks, sketches] = await Promise.all([
         this.getBook(bookId),
         this.getHighlights(bookId),
-        this.getBookmarks(bookId)
+        this.getBookmarks(bookId),
+        this.getSketches(bookId)
       ]);
 
       const title = (book && book.title) || '未命名书籍';
@@ -1067,8 +1297,8 @@
       lines.push(`- 导出日期：${_models().formatFullChineseDate(_models().todayStr())}`);
       lines.push('');
 
-      if (!highlights.length && !bookmarks.length) {
-        lines.push('> 暂无划线批注或书签记录。');
+      if (!highlights.length && !bookmarks.length && !sketches.length) {
+        lines.push('> 暂无划线批注、书签或手绘涂画记录。');
         lines.push('');
         return lines.join('\n');
       }
@@ -1117,6 +1347,52 @@
         lines.push('');
       }
 
+      if (sketches.length) {
+        lines.push(`## 手绘涂画（${sketches.length} 笔）`);
+        lines.push('');
+
+        const groupMap = new Map();
+        for (let i = 0; i < sketches.length; i++) {
+          const sk = sketches[i];
+          const chIdx = Number(sk.chapterIndex) || 0;
+          let group = groupMap.get(chIdx);
+          if (!group) {
+            group = {
+              chapterIndex: chIdx,
+              chapterTitle: sk.chapterTitle || '',
+              count: 0,
+              sampleExcerpt: '',
+              latestAt: ''
+            };
+            groupMap.set(chIdx, group);
+          }
+          group.count += 1;
+          if (!group.chapterTitle && sk.chapterTitle) {
+            group.chapterTitle = sk.chapterTitle;
+          }
+          if (!group.sampleExcerpt) {
+            const ex = String((sk.anchor && sk.anchor.excerpt) || sk.excerpt || '').replace(/\s+/g, ' ').trim();
+            if (ex) {
+              group.sampleExcerpt = ex;
+            }
+          }
+          const ts = sk.updatedAt || sk.createdAt || '';
+          if (ts && ts > group.latestAt) {
+            group.latestAt = ts;
+          }
+        }
+
+        const groups = Array.from(groupMap.values()).sort((a, b) => a.chapterIndex - b.chapterIndex);
+        for (let i = 0; i < groups.length; i++) {
+          const g = groups[i];
+          const chTitle = g.chapterTitle || `第 ${g.chapterIndex + 1} 章`;
+          const dateTag = g.latestAt ? String(g.latestAt).slice(0, 10) : '';
+          const excerptPart = g.sampleExcerpt ? ` · 位置参考：「${g.sampleExcerpt}」` : '';
+          lines.push(`- **${chTitle}**：共 ${g.count} 笔涂画${excerptPart}${dateTag ? `（${dateTag}）` : ''}`);
+        }
+        lines.push('');
+      }
+
       return lines.join('\n');
     }
 
@@ -1143,7 +1419,8 @@
           parsed.app === 'GroveRead' ||
           Array.isArray(parsed.books) ||
           Array.isArray(parsed.readingLogs) ||
-          Array.isArray(parsed.highlights)
+          Array.isArray(parsed.highlights) ||
+          Array.isArray(parsed.sketches)
         )
       );
 
@@ -1179,6 +1456,14 @@
           }
         }
 
+        const sketches = Array.isArray(parsed.sketches) ? parsed.sketches : [];
+        for (let i = 0; i < sketches.length; i++) {
+          const sk = sketches[i];
+          if (sk && sk.id && sk.bookId && (Array.isArray(sk.anchorPoints) || Array.isArray(sk.pagePoints))) {
+            await this._putSketchRaw(Object.assign({}, sk));
+          }
+        }
+
         const logs = Array.isArray(parsed.readingLogs) ? parsed.readingLogs : [];
         for (let i = 0; i < logs.length; i++) {
           const log = logs[i];
@@ -1190,6 +1475,7 @@
         await this._saveTombstones('deletedBooks', parsed.deletedBooks || {});
         await this._saveTombstones('deletedBookmarks', parsed.deletedBookmarks || {});
         await this._saveTombstones('deletedHighlights', parsed.deletedHighlights || {});
+        await this._saveTombstones('deletedSketches', parsed.deletedSketches || {});
 
         if (parsed.settings && typeof parsed.settings === 'object') {
           const mergedSettings = Object.assign(

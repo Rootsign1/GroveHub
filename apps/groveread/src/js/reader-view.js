@@ -8,6 +8,7 @@
  *   - close() -> Promise<void>
  *   - applySettings(settings)
  *   - refreshTodayRing(todayMinutes, goalMinutes, syncedToGrove)
+ *   - refreshSketches(sketches)
  *   - showGoalBanner(todayMinutes)
  *   - isOpen() -> boolean
  */
@@ -50,7 +51,13 @@
     dualPageOnWide: true,
     indentFirstLine: true,
     dailyGoalMinutes: 20,
-    shelfSort: 'recent'
+    shelfSort: 'recent',
+    showSketches: true,
+    drawTool: 'pen',
+    drawColor: 'ink',
+    drawCustomColor: '#c64b3c',
+    drawPenWidth: 2.8,
+    drawHighlighterWidth: 18
   };
 
   var RING_RADIUS = 8.6;
@@ -168,12 +175,15 @@
     // Book data caches
     bookmarks: [],
     highlights: [],
+    sketches: [],
 
     // UI state
     chromeVisible: true,
     typoOpen: false,
     drawerOpen: false,
     drawerTab: 'toc',
+    notesSubTab: 'highlights', // 'highlights' | 'sketches'
+    clearSketchesArmed: false,
     searchQuery: '',
     searchResults: [],
     searchLoading: false,
@@ -198,6 +208,8 @@
     searchDebounceTimer: null,
     flashClearTimer: null,
     imgRelayoutTimer: null,
+    clearSketchesTimer: null,
+    drawScrollRaf: null,
     suppressNextClick: false,
     renderSeq: 0,
 
@@ -254,6 +266,26 @@
     }
   }
 
+  function isDrawModeActive() {
+    return Boolean(
+      GroveRead.ReaderDraw &&
+      typeof GroveRead.ReaderDraw.isDrawMode === 'function' &&
+      GroveRead.ReaderDraw.isDrawMode()
+    );
+  }
+
+  function notifyDrawLayoutUpdated() {
+    if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.onLayoutUpdated === 'function') {
+      GroveRead.ReaderDraw.onLayoutUpdated();
+    }
+  }
+
+  function resetClearSketchesArm() {
+    state.clearSketchesArmed = false;
+    clearTimeout(state.clearSketchesTimer);
+    state.clearSketchesTimer = null;
+  }
+
   /* ---------- Shell Template ---------- */
   function buildShellHtml() {
     var themes = getThemes();
@@ -305,6 +337,14 @@
             '</svg>' +
             '<span class="reader-ring-label" id="r-ring-label">0/20分</span>' +
             '<span class="reader-ring-sync-dot" aria-hidden="true"></span>' +
+          '</button>' +
+          '<button type="button" class="reader-icon-btn" id="r-draw-btn" aria-label="书页涂画" title="书页涂画笔记" aria-pressed="false">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+              '<path d="M12 19l7-7 3 3-7 7-3-3z"></path>' +
+              '<path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path>' +
+              '<path d="M2 2l7.586 7.586"></path>' +
+              '<circle cx="11" cy="11" r="2"></circle>' +
+            '</svg>' +
           '</button>' +
           '<button type="button" class="reader-icon-btn" id="r-bookmark-btn" aria-label="添加或取消书签" title="书签">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -470,6 +510,7 @@
     dom.todayRingBtn = root.querySelector('#r-today-ring-btn');
     dom.ringProgress = root.querySelector('#r-ring-progress');
     dom.ringLabel = root.querySelector('#r-ring-label');
+    dom.drawBtn = root.querySelector('#r-draw-btn');
     dom.bookmarkBtn = root.querySelector('#r-bookmark-btn');
     dom.bookmarkPath = root.querySelector('#r-bookmark-path');
     dom.drawerBtn = root.querySelector('#r-drawer-btn');
@@ -542,6 +583,18 @@
         state.callbacks.onOpenGroveSyncModal();
       }
     });
+
+    if (dom.drawBtn) {
+      dom.drawBtn.addEventListener('click', function () {
+        pingActivity();
+        closeTypoPanel();
+        closePopover();
+        closeDrawer();
+        if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.toggleDrawMode === 'function') {
+          GroveRead.ReaderDraw.toggleDrawMode();
+        }
+      });
+    }
 
     dom.bookmarkBtn.addEventListener('click', function () {
       pingActivity();
@@ -724,6 +777,11 @@
 
     // Stage click zones, highlight click, internal EPUB links
     dom.content.addEventListener('click', handleContentClick);
+    dom.content.addEventListener('transitionend', function (e) {
+      if (e && e.target === dom.content && e.propertyName === 'transform' && state.open && state.settings.pageMode === 'paginated') {
+        notifyDrawLayoutUpdated();
+      }
+    });
     dom.stage.addEventListener('click', handleStageClick);
 
     // Prevent browser from silently scrolling overflow:hidden viewport horizontally
@@ -800,6 +858,9 @@
           hideGoalBanner();
           return;
         }
+        if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.handleKeyDown === 'function' && GroveRead.ReaderDraw.handleKeyDown(e)) {
+          return;
+        }
         if (!inField && state.chromeVisible) {
           e.preventDefault();
           setChromeVisible(false);
@@ -807,13 +868,20 @@
         return;
       }
 
-      if (inField) return;
-
-      // If another global modal above the reader is open, do not hijack keys
+      // If another global element outside the reader has focus, do not hijack keys
       var targetNode = e.target instanceof Node ? e.target : null;
       if (targetNode && !dom.root.contains(targetNode) && targetNode !== document.body && targetNode !== document.documentElement && targetNode !== document) {
         return;
       }
+
+      // Delegate draw shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y) before the generic inField guard
+      // so focused non-text controls (e.g. stroke width range slider / color picker) still support Undo/Redo;
+      // ReaderDraw.handleKeyDown enforces its own isTextEntryTarget guard for text inputs/textareas.
+      if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.handleKeyDown === 'function' && GroveRead.ReaderDraw.handleKeyDown(e)) {
+        return;
+      }
+
+      if (inField) return;
 
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) {
         e.preventDefault();
@@ -899,6 +967,9 @@
 
   /* ---------- Chrome & Overlay Controls ---------- */
   function setChromeVisible(visible) {
+    if (!visible && isDrawModeActive()) {
+      visible = true;
+    }
     state.chromeVisible = Boolean(visible);
     if (!dom.root) return;
     dom.root.classList.toggle('reader-chrome-hidden', !state.chromeVisible);
@@ -931,6 +1002,7 @@
 
   function closeDrawer() {
     state.drawerOpen = false;
+    resetClearSketchesArm();
     if (dom.drawerBackdrop) dom.drawerBackdrop.classList.remove('open');
     if (dom.drawer) dom.drawer.classList.remove('open');
     if (dom.drawerBtn) dom.drawerBtn.classList.remove('active');
@@ -990,9 +1062,10 @@
   }
 
   function applySettings(newSettings) {
+    var prevSettings = state.settings || {};
     var prevRatio = state.open ? getCurrentChapterRatio() : 0;
     var defaults = getDefaultSettings();
-    var merged = Object.assign({}, defaults, state.settings, newSettings || {});
+    var merged = Object.assign({}, defaults, prevSettings, newSettings || {});
 
     // Validate & clamp settings
     var themes = getThemes();
@@ -1005,6 +1078,17 @@
     if (merged.pageMode !== 'scroll' && merged.pageMode !== 'paginated') merged.pageMode = 'paginated';
     merged.dualPageOnWide = Boolean(merged.dualPageOnWide);
     merged.indentFirstLine = Boolean(merged.indentFirstLine);
+
+    var layoutChanged = (
+      prevSettings.fontFamily !== merged.fontFamily ||
+      prevSettings.fontSize !== merged.fontSize ||
+      prevSettings.lineHeight !== merged.lineHeight ||
+      prevSettings.margin !== merged.margin ||
+      prevSettings.pageMode !== merged.pageMode ||
+      prevSettings.dualPageOnWide !== merged.dualPageOnWide ||
+      prevSettings.indentFirstLine !== merged.indentFirstLine
+    );
+    var sketchVisChanged = prevSettings.showSketches !== merged.showSketches;
 
     state.settings = merged;
 
@@ -1027,7 +1111,15 @@
       refreshTodayRing(state.todayMinutes, merged.dailyGoalMinutes, state.syncedToGrove);
     }
 
-    if (state.open) {
+    if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.onThemeOrSettingsUpdated === 'function') {
+      GroveRead.ReaderDraw.onThemeOrSettingsUpdated(state.settings);
+    }
+
+    if (state.open && sketchVisChanged && state.drawerOpen && state.drawerTab === 'highlights' && state.notesSubTab === 'sketches') {
+      renderDrawerTab('highlights');
+    }
+
+    if (state.open && layoutChanged) {
       closePopover();
       if (merged.pageMode === 'paginated') {
         requestAnimationFrame(function () {
@@ -1035,6 +1127,7 @@
           layoutPagination({ ratio: prevRatio, animate: false });
           updateProgressIndicators();
           updateBookmarkIconState();
+          notifyDrawLayoutUpdated();
         });
       } else {
         clearPaginationInlineStyles();
@@ -1047,6 +1140,7 @@
           setScrollByRatio(prevRatio);
           updateProgressIndicators();
           updateBookmarkIconState();
+          notifyDrawLayoutUpdated();
         });
       }
     }
@@ -1148,6 +1242,7 @@
       setScrollByRatio(ratio);
       updateProgressIndicators();
     }
+    notifyDrawLayoutUpdated();
   }
 
   function goToPage(pageIdx, opts) {
@@ -1173,6 +1268,7 @@
     closePopover();
     updateProgressIndicators();
     updateBookmarkIconState();
+    notifyDrawLayoutUpdated();
     if (opts.save !== false) {
       scheduleSaveProgress(false);
     }
@@ -1216,6 +1312,14 @@
     updateProgressIndicators();
     updateBookmarkIconState();
     scheduleSaveProgress(false);
+    if (!state.drawScrollRaf) {
+      state.drawScrollRaf = requestAnimationFrame(function () {
+        state.drawScrollRaf = null;
+        if (state.open) {
+          notifyDrawLayoutUpdated();
+        }
+      });
+    }
   }
 
   /* ---------- Progress & Metadata Calculation ---------- */
@@ -1469,6 +1573,7 @@
 
           updateProgressIndicators();
           updateBookmarkIconState();
+          notifyDrawLayoutUpdated();
           if (state.drawerOpen && state.drawerTab === 'toc') {
             renderDrawerTab('toc');
           }
@@ -1518,7 +1623,7 @@
 
   /* ---------- Stage Click Zones & Touch Swipe ---------- */
   function handleContentClick(e) {
-    if (!state.open) return;
+    if (!state.open || isDrawModeActive()) return;
 
     // 1. Internal EPUB link
     var link = e.target && e.target.closest ? e.target.closest('a[data-epub-href]') : null;
@@ -1566,7 +1671,7 @@
   }
 
   function handleStageClick(e) {
-    if (!state.open) return;
+    if (!state.open || isDrawModeActive()) return;
     if (state.suppressNextClick) {
       state.suppressNextClick = false;
       return;
@@ -1621,7 +1726,7 @@
   }
 
   function handleTouchStart(e) {
-    if (!state.open || state.settings.pageMode !== 'paginated') return;
+    if (!state.open || isDrawModeActive() || state.settings.pageMode !== 'paginated') return;
     if (!e.touches || e.touches.length !== 1) return;
     if (state.drawerOpen || state.typoOpen || state.popoverMode) return;
 
@@ -1638,7 +1743,7 @@
   }
 
   function handleTouchMove(e) {
-    if (!state.touch.active || !e.touches || e.touches.length !== 1) return;
+    if (!state.touch.active || isDrawModeActive() || !e.touches || e.touches.length !== 1) return;
     var t = e.touches[0];
     var dx = t.clientX - state.touch.startX;
     var dy = t.clientY - state.touch.startY;
@@ -1668,6 +1773,12 @@
 
   function handleTouchEnd() {
     if (!state.touch.active) return;
+    if (isDrawModeActive()) {
+      state.touch.active = false;
+      state.touch.horizontal = false;
+      state.touch.dx = 0;
+      return;
+    }
     var wasHorizontal = state.touch.horizontal;
     var dx = state.touch.dx;
     var elapsed = Date.now() - state.touch.startTime;
@@ -1959,7 +2070,7 @@
   }
 
   function inspectActiveSelection() {
-    if (!state.open || state.editingNote || state.drawerOpen || state.typoOpen) return;
+    if (!state.open || isDrawModeActive() || state.editingNote || state.drawerOpen || state.typoOpen) return;
     var sel = global.getSelection ? global.getSelection() : null;
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
       if (state.popoverMode === 'selection') closePopover();
@@ -2360,6 +2471,7 @@
   /* ---------- Slide-Over Drawer (4 Tabs) ---------- */
   function switchDrawerTab(tabName) {
     state.drawerTab = tabName || 'toc';
+    resetClearSketchesArm();
     Array.prototype.forEach.call(dom.drawerTabs, function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-tab') === state.drawerTab);
     });
@@ -2512,7 +2624,75 @@
     }
   }
 
+  function getSketchChapterGroups() {
+    if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.getChapterSketchGroups === 'function') {
+      var groups = GroveRead.ReaderDraw.getChapterSketchGroups();
+      if (Array.isArray(groups)) return groups;
+    }
+    var map = {};
+    var order = [];
+    for (var i = 0; i < state.sketches.length; i++) {
+      var sk = state.sketches[i];
+      if (!sk) continue;
+      var chIdx = typeof sk.chapterIndex === 'number' ? sk.chapterIndex : 0;
+      if (!map[chIdx]) {
+        map[chIdx] = {
+          chapterIndex: chIdx,
+          chapterTitle: sk.chapterTitle || getChapterTitleByIndex(chIdx),
+          count: 0,
+          latestAt: '',
+          sampleExcerpt: '',
+          firstSketchId: sk.id || '',
+          sketches: []
+        };
+        order.push(map[chIdx]);
+      }
+      var g = map[chIdx];
+      g.count += 1;
+      g.sketches.push(sk);
+      var ts = sk.updatedAt || sk.createdAt || '';
+      if (ts && (!g.latestAt || ts > g.latestAt)) {
+        g.latestAt = ts;
+      }
+      if (!g.sampleExcerpt && sk.anchor && sk.anchor.excerpt) {
+        g.sampleExcerpt = sk.anchor.excerpt;
+      }
+    }
+    order.sort(function (a, b) { return a.chapterIndex - b.chapterIndex; });
+    return order;
+  }
+
+  function invokeDrawJumpToSketch(sketch) {
+    if (!sketch || !GroveRead.ReaderDraw) return;
+    if (typeof GroveRead.ReaderDraw.jumpToSketch === 'function') {
+      GroveRead.ReaderDraw.jumpToSketch(sketch);
+    } else if (typeof GroveRead.ReaderDraw.focusSketchInCurrentChapter === 'function') {
+      GroveRead.ReaderDraw.focusSketchInCurrentChapter(sketch);
+    }
+  }
+
   function renderHighlightsTab() {
+    var activeSub = state.notesSubTab === 'sketches' ? 'sketches' : 'highlights';
+    var hlCount = state.highlights.length;
+    var skCount = state.sketches.length;
+
+    var subTabsHtml =
+      '<div class="reader-notes-subtabs" role="tablist" aria-label="笔记分类">' +
+        '<button type="button" class="reader-notes-subtab' + (activeSub === 'highlights' ? ' active' : '') + '" ' +
+          'data-notes-subtab="highlights" role="tab" aria-selected="' + (activeSub === 'highlights' ? 'true' : 'false') + '">' +
+          '划线批注 (' + hlCount + ')' +
+        '</button>' +
+        '<button type="button" class="reader-notes-subtab' + (activeSub === 'sketches' ? ' active' : '') + '" ' +
+          'data-notes-subtab="sketches" role="tab" aria-selected="' + (activeSub === 'sketches' ? 'true' : 'false') + '">' +
+          '手绘涂画 (' + skCount + ')' +
+        '</button>' +
+      '</div>';
+
+    if (activeSub === 'sketches') {
+      renderSketchesSubTab(subTabsHtml);
+      return;
+    }
+
     var list = state.highlights.slice().sort(function (a, b) {
       if ((a.chapterIndex || 0) !== (b.chapterIndex || 0)) {
         return (a.chapterIndex || 0) - (b.chapterIndex || 0);
@@ -2527,7 +2707,7 @@
       '</div>';
 
     if (!list.length) {
-      dom.drawerBody.innerHTML = toolbar + '<div class="reader-drawer-empty">还没有划线或批注。<br/>选中正文文字即可用森系色标划线并记录批注。</div>';
+      dom.drawerBody.innerHTML = subTabsHtml + toolbar + '<div class="reader-drawer-empty">还没有划线或批注。<br/>选中正文文字即可用森系色标划线并记录批注。</div>';
     } else {
       var cards = list.map(function (hl) {
         var chTitle = hl.chapterTitle || getChapterTitleByIndex(hl.chapterIndex || 0);
@@ -2552,8 +2732,10 @@
           '</div>'
         );
       }).join('');
-      dom.drawerBody.innerHTML = toolbar + '<div class="reader-card-list">' + cards + '</div>';
+      dom.drawerBody.innerHTML = subTabsHtml + toolbar + '<div class="reader-card-list">' + cards + '</div>';
     }
+
+    bindNotesSubTabClicks();
 
     var exportBtn = dom.drawerBody.querySelector('#r-export-md-btn');
     if (exportBtn) {
@@ -2585,6 +2767,194 @@
           deleteHighlightById(delId).then(function () {
             notifyToast('已删除划线', 'info');
           });
+        }
+      });
+    }
+  }
+
+  function bindNotesSubTabClicks() {
+    var subTabsEl = dom.drawerBody && dom.drawerBody.querySelector('.reader-notes-subtabs');
+    if (!subTabsEl) return;
+    subTabsEl.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-notes-subtab]') : null;
+      if (!btn) return;
+      var nextSub = btn.getAttribute('data-notes-subtab');
+      if (nextSub !== 'highlights' && nextSub !== 'sketches') return;
+      if (nextSub === state.notesSubTab) return;
+      pingActivity();
+      resetClearSketchesArm();
+      state.notesSubTab = nextSub;
+      renderHighlightsTab();
+    });
+  }
+
+  function renderSketchesSubTab(subTabsHtml) {
+    var groups = getSketchChapterGroups();
+    var totalStrokes = state.sketches.length;
+
+    var isVisible = true;
+    if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.isVisible === 'function') {
+      isVisible = Boolean(GroveRead.ReaderDraw.isVisible());
+    } else if (state.settings && state.settings.showSketches === false) {
+      isVisible = false;
+    }
+
+    var eyeIconSvg = isVisible
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>' +
+          '<path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>' +
+          '<line x1="1" y1="1" x2="23" y2="23"></line>' +
+        '</svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>' +
+          '<circle cx="12" cy="12" r="3"></circle>' +
+        '</svg>';
+
+    var toolbar =
+      '<div class="reader-drawer-toolbar">' +
+        '<span class="reader-drawer-count">共 ' + totalStrokes + ' 笔涂画</span>' +
+        '<div class="reader-drawer-toolbar-actions">' +
+          '<button type="button" class="reader-mini-btn" id="r-sketches-vis-btn">' +
+            eyeIconSvg +
+            '<span>' + (isVisible ? '隐藏涂画' : '显示涂画') + '</span>' +
+          '</button>' +
+          (totalStrokes > 0
+            ? '<button type="button" class="reader-mini-btn danger' + (state.clearSketchesArmed ? ' is-armed' : '') + '" id="r-sketches-clear-btn">' +
+                (state.clearSketchesArmed ? '确认清空?' : '清空本书') +
+              '</button>'
+            : '') +
+        '</div>' +
+      '</div>';
+
+    if (!groups.length) {
+      dom.drawerBody.innerHTML =
+        subTabsHtml +
+        toolbar +
+        '<div class="reader-drawer-empty">还没有手绘涂画。<br/>点击顶部画笔图标即可在书页上自由批注与圈画重点。</div>';
+    } else {
+      var cards = groups.map(function (g) {
+        var chIdx = typeof g.chapterIndex === 'number' ? g.chapterIndex : 0;
+        var chTitle = g.chapterTitle || getChapterTitleByIndex(chIdx);
+        var count = typeof g.count === 'number' ? g.count : (Array.isArray(g.sketches) ? g.sketches.length : 0);
+        var excerpt = g.sampleExcerpt || '';
+        return (
+          '<div class="reader-item-card" data-sk-ch="' + chIdx + '">' +
+            '<div class="reader-sketch-meta-row">' +
+              '<div class="reader-item-meta">' +
+                '<span class="reader-item-chapter">' + escapeHtml(chTitle) + '</span>' +
+              '</div>' +
+              '<span class="reader-sketch-badge">' + count + ' 笔</span>' +
+            '</div>' +
+            (excerpt ? '<div class="reader-item-quote">' + escapeHtml(excerpt) + '</div>' : '') +
+            '<div class="reader-item-footer">' +
+              '<span class="reader-item-time">' + escapeHtml(formatShortTime(g.latestAt)) + '</span>' +
+              '<div class="reader-item-btns">' +
+                '<button type="button" class="reader-mini-btn" data-sk-jump-ch="' + chIdx + '">跳转</button>' +
+                '<button type="button" class="reader-mini-btn danger" data-sk-del-ch="' + chIdx + '">删除本章</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+      dom.drawerBody.innerHTML = subTabsHtml + toolbar + '<div class="reader-card-list">' + cards + '</div>';
+    }
+
+    bindNotesSubTabClicks();
+
+    var visBtn = dom.drawerBody.querySelector('#r-sketches-vis-btn');
+    if (visBtn) {
+      visBtn.addEventListener('click', function () {
+        pingActivity();
+        var nextVis = !isVisible;
+        if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.setVisible === 'function') {
+          GroveRead.ReaderDraw.setVisible(nextVis);
+        } else {
+          updateSettingAndNotify({ showSketches: nextVis });
+        }
+        renderHighlightsTab();
+      });
+    }
+
+    var clearBtn = dom.drawerBody.querySelector('#r-sketches-clear-btn');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        pingActivity();
+        if (!state.clearSketchesArmed) {
+          state.clearSketchesArmed = true;
+          clearBtn.textContent = '确认清空?';
+          clearBtn.classList.add('is-armed');
+          clearTimeout(state.clearSketchesTimer);
+          state.clearSketchesTimer = setTimeout(function () {
+            state.clearSketchesArmed = false;
+            state.clearSketchesTimer = null;
+            if (clearBtn && clearBtn.isConnected) {
+              clearBtn.textContent = '清空本书';
+              clearBtn.classList.remove('is-armed');
+            }
+          }, 3000);
+          return;
+        }
+        resetClearSketchesArm();
+        if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.clearBookSketches === 'function') {
+          Promise.resolve(GroveRead.ReaderDraw.clearBookSketches()).then(function () {
+            notifyToast('已清空本书所有涂画', 'info');
+          });
+        } else if (GroveRead.Storage && typeof GroveRead.Storage.clearBookSketches === 'function' && state.bookMeta) {
+          Promise.resolve(GroveRead.Storage.clearBookSketches(state.bookMeta.id)).then(function () {
+            state.sketches = [];
+            if (state.drawerOpen && state.drawerTab === 'highlights') renderDrawerTab('highlights');
+            if (state.callbacks && typeof state.callbacks.onSketchChange === 'function') {
+              state.callbacks.onSketchChange(state.bookMeta.id);
+            }
+            notifyToast('已清空本书所有涂画', 'info');
+          });
+        }
+      });
+    }
+
+    var cardList = dom.drawerBody.querySelector('.reader-card-list');
+    if (cardList) {
+      cardList.addEventListener('click', function (e) {
+        var jumpBtn = e.target && e.target.closest ? e.target.closest('[data-sk-jump-ch]') : null;
+        if (jumpBtn) {
+          var chIdx = parseInt(jumpBtn.getAttribute('data-sk-jump-ch'), 10) || 0;
+          var group = groups.find(function (item) { return item && item.chapterIndex === chIdx; });
+          var firstSketch = (group && Array.isArray(group.sketches) && group.sketches[0]) ||
+            (group && group.firstSketchId && state.sketches.find(function (s) { return s && s.id === group.firstSketchId; })) ||
+            state.sketches.find(function (s) { return s && s.chapterIndex === chIdx; }) ||
+            null;
+          pingActivity();
+          closeDrawer();
+          if (chIdx === state.chapterIndex) {
+            invokeDrawJumpToSketch(firstSketch);
+          } else {
+            goToChapter(chIdx, { ratio: 0 }).then(function () {
+              if (state.open && firstSketch) {
+                invokeDrawJumpToSketch(firstSketch);
+              }
+            });
+          }
+          return;
+        }
+
+        var delBtn = e.target && e.target.closest ? e.target.closest('[data-sk-del-ch]') : null;
+        if (delBtn) {
+          var delChIdx = parseInt(delBtn.getAttribute('data-sk-del-ch'), 10) || 0;
+          pingActivity();
+          if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.deleteChapterSketches === 'function') {
+            Promise.resolve(GroveRead.ReaderDraw.deleteChapterSketches(delChIdx)).then(function () {
+              notifyToast('已删除本章涂画', 'info');
+            });
+          } else if (GroveRead.Storage && typeof GroveRead.Storage.clearChapterSketches === 'function' && state.bookMeta) {
+            Promise.resolve(GroveRead.Storage.clearChapterSketches(state.bookMeta.id, delChIdx)).then(function () {
+              state.sketches = state.sketches.filter(function (s) { return s && s.chapterIndex !== delChIdx; });
+              if (state.drawerOpen && state.drawerTab === 'highlights') renderDrawerTab('highlights');
+              if (state.callbacks && typeof state.callbacks.onSketchChange === 'function') {
+                state.callbacks.onSketchChange(state.bookMeta.id);
+              }
+              notifyToast('已删除本章涂画', 'info');
+            });
+          }
         }
       });
     }
@@ -2767,6 +3137,93 @@
     containerEl.innerHTML = buildShellHtml();
     cacheDomRefs(containerEl);
     wireStaticListeners();
+
+    if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.mount === 'function') {
+      GroveRead.ReaderDraw.mount({
+        rootEl: dom.root,
+        stageEl: dom.stage,
+        viewportEl: dom.viewport,
+        contentEl: dom.content,
+        callbacks: {
+          getContext: function () {
+            return {
+              open: state.open,
+              bookId: state.bookMeta ? state.bookMeta.id : '',
+              chapterIndex: state.chapterIndex,
+              chapterTitle: getCurrentChapterTitle(),
+              pageIndex: state.pageIndex,
+              totalPages: state.totalPages,
+              pageStep: state.pageStep,
+              isDual: state.isDual,
+              settings: state.settings,
+              chapterPlainText: state.chapterPlainText
+            };
+          },
+          onSketchesChanged: function (bookId, allSketches) {
+            state.sketches = Array.isArray(allSketches) ? allSketches : [];
+            if (state.drawerOpen && state.drawerTab === 'highlights') {
+              renderDrawerTab('highlights');
+            }
+            if (state.callbacks && typeof state.callbacks.onSketchChange === 'function') {
+              state.callbacks.onSketchChange(bookId || (state.bookMeta ? state.bookMeta.id : ''));
+            }
+          },
+          onSettingsPatch: function (patch) {
+            updateSettingAndNotify(patch);
+          },
+          onActivity: function () {
+            pingActivity();
+          },
+          onNavigatePage: function (delta) {
+            if (delta > 0) {
+              nextPage();
+            } else if (delta < 0) {
+              prevPage();
+            }
+          },
+          onScrollBy: function (dy) {
+            if (state.settings.pageMode === 'scroll' && dom.stage) {
+              dom.stage.scrollTop += Number(dy) || 0;
+            }
+          },
+          onScrollToTarget: function (target) {
+            if (!target) return;
+            if (target.element && dom.content && dom.content.contains(target.element)) {
+              scrollToElementInReader(target.element);
+            } else if (state.settings.pageMode === 'paginated' && typeof target.pageIndex === 'number' && !isNaN(target.pageIndex)) {
+              goToPage(target.pageIndex, { animate: false, save: true });
+            } else if (state.settings.pageMode === 'scroll' && typeof target.scrollTop === 'number' && !isNaN(target.scrollTop)) {
+              if (dom.stage) {
+                dom.stage.scrollTop = target.scrollTop;
+              }
+            }
+          },
+          onModeChange: function (isActive) {
+            var active = Boolean(isActive);
+            if (dom.drawBtn) {
+              dom.drawBtn.classList.toggle('active', active);
+              dom.drawBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            }
+            if (dom.root) {
+              dom.root.classList.toggle('reader-draw-active', active);
+            }
+            if (active) {
+              closePopover();
+              closeTypoPanel();
+              closeDrawer();
+              setChromeVisible(true);
+              if (global.getSelection) {
+                try { global.getSelection().removeAllRanges(); } catch (e) {}
+              }
+            }
+          },
+          onToast: function (msg, type) {
+            notifyToast(msg, type);
+          }
+        }
+      });
+    }
+
     state.mounted = true;
     applySettings(state.settings);
   }
@@ -2793,6 +3250,9 @@
       state.searchLoading = false;
       state.bookmarks = [];
       state.highlights = [];
+      state.sketches = [];
+      state.notesSubTab = 'highlights';
+      resetClearSketchesArm();
 
       // Populate titles
       var bookTitle = bookMeta.title || (bookSession && bookSession.title) || '未命名书籍';
@@ -2804,7 +3264,12 @@
 
       // Show reader container & initial chrome
       dom.root.classList.remove('hidden');
+      dom.root.classList.remove('reader-draw-active');
       dom.root.setAttribute('aria-hidden', 'false');
+      if (dom.drawBtn) {
+        dom.drawBtn.classList.remove('active');
+        dom.drawBtn.setAttribute('aria-pressed', 'false');
+      }
       setHubImmersive(true);
       setChromeVisible(true);
       closeTypoPanel();
@@ -2817,7 +3282,7 @@
 
       attachGlobalListeners();
 
-      // Load bookmarks, highlights, and freshest book progress from Storage
+      // Load bookmarks, highlights, freshest book progress, and sketches from Storage
       var loadBookmarksP = (GroveRead.Storage && typeof GroveRead.Storage.getBookmarks === 'function')
         ? Promise.resolve(GroveRead.Storage.getBookmarks(bookMeta.id)).catch(function () { return []; })
         : Promise.resolve([]);
@@ -2827,11 +3292,19 @@
       var loadFreshBookP = (GroveRead.Storage && typeof GroveRead.Storage.getBook === 'function')
         ? Promise.resolve(GroveRead.Storage.getBook(bookMeta.id)).catch(function () { return null; })
         : Promise.resolve(null);
+      var loadSketchesP = (GroveRead.Storage && typeof GroveRead.Storage.getSketches === 'function')
+        ? Promise.resolve(GroveRead.Storage.getSketches(bookMeta.id)).catch(function () { return []; })
+        : Promise.resolve([]);
 
-      return Promise.all([loadBookmarksP, loadHighlightsP, loadFreshBookP]).then(function (res) {
+      return Promise.all([loadBookmarksP, loadHighlightsP, loadFreshBookP, loadSketchesP]).then(function (res) {
         if (!state.open) return;
         state.bookmarks = Array.isArray(res[0]) ? res[0] : [];
         state.highlights = Array.isArray(res[1]) ? res[1] : [];
+        state.sketches = Array.isArray(res[3]) ? res[3] : [];
+
+        if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.openBook === 'function') {
+          GroveRead.ReaderDraw.openBook(bookMeta.id, state.sketches, state.settings);
+        }
 
         var freshBook = res[2];
         var savedProgress = (freshBook && freshBook.progress) || bookMeta.progress || {};
@@ -2868,9 +3341,22 @@
     clearTimeout(state.searchDebounceTimer);
     clearTimeout(state.flashClearTimer);
     clearTimeout(state.imgRelayoutTimer);
+    resetClearSketchesArm();
+    if (state.drawScrollRaf) {
+      cancelAnimationFrame(state.drawScrollRaf);
+      state.drawScrollRaf = null;
+    }
 
     // Save final progress while chapter state is still intact
     var saveP = persistProgressNow();
+
+    if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.closeBook === 'function') {
+      try {
+        GroveRead.ReaderDraw.closeBook();
+      } catch (e) {
+        // ignore closeBook errors
+      }
+    }
 
     closePopover();
     closeTypoPanel();
@@ -2886,12 +3372,18 @@
     state.chapterPlainText = '';
     state.bookmarks = [];
     state.highlights = [];
+    state.sketches = [];
 
     if (dom.content) {
       dom.content.innerHTML = '';
       clearPaginationInlineStyles();
     }
+    if (dom.drawBtn) {
+      dom.drawBtn.classList.remove('active');
+      dom.drawBtn.setAttribute('aria-pressed', 'false');
+    }
     if (dom.root) {
+      dom.root.classList.remove('reader-draw-active');
       dom.root.classList.add('hidden');
       dom.root.setAttribute('aria-hidden', 'true');
     }
@@ -2951,6 +3443,16 @@
     dom.goalBanner.classList.add('visible');
   }
 
+  function refreshSketches(sketches) {
+    state.sketches = Array.isArray(sketches) ? sketches : [];
+    if (GroveRead.ReaderDraw && typeof GroveRead.ReaderDraw.setSketches === 'function') {
+      GroveRead.ReaderDraw.setSketches(state.sketches);
+    }
+    if (state.open && state.drawerOpen && state.drawerTab === 'highlights') {
+      renderDrawerTab('highlights');
+    }
+  }
+
   function isOpen() {
     return Boolean(state.open);
   }
@@ -2962,6 +3464,7 @@
     close: close,
     applySettings: applySettings,
     refreshTodayRing: refreshTodayRing,
+    refreshSketches: refreshSketches,
     showGoalBanner: showGoalBanner,
     isOpen: isOpen
   };

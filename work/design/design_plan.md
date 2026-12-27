@@ -14,7 +14,7 @@
      3. **栖页（GroveRead，`apps/groveread/`）**：森系纸书感多格式离线电子书阅读器。
 2. **零构建、零依赖、全相对路径纯前端 PWA**：
    * 原生 HTML5 + CSS3 + 模块化 Vanilla JS，零 Node/npm、零打包器、零外部 CDN；全部资源引用均为相对路径，既可通过 Windows 内置 PowerShell/.NET 脚本双击运行，也可零构建部署到任意 GitHub Pages 仓库或子路径。
-   * 由根目录单一 Service Worker（`sw.js`，`grovehub-cache-v2`）统一管理全站同源静态资源离线缓存，子应用嵌入外壳时自动跳过重复注册。
+   * 由根目录单一 Service Worker（`sw.js`，`grovehub-cache-v3`，共 58 条静态项）统一管理全站同源静态资源离线缓存，三个子应用均跳过重复注册。
 3. **纯净零示例数据与温和正向哲学**：
    * 首次打开呈现纯净空林 / 空记录 / 空书架（燃林仅内置 86 个标准健身动作参考库，零虚假打卡或训练日志），无广告、无在线盗版搜书、无惩罚机制。
 4. **双模实时森屿种树与严格手动确认**：
@@ -35,7 +35,7 @@
 | `src/js/hub-bus.js` | `window.GroveHub` 同源总线：模块注册（`registerApp` / `ensureAppReady`）、标签切换与沉浸模式（`switchTab` / `setImmersive`）、实时森屿种树桥接（`previewGroveDayEntry` / `syncToGroveDay`）、统一云同步配置分发与串行多模块同步（`getSharedSyncConfig` / `saveSharedSyncConfig` / `syncAllModules` / `disconnectAllSync`）、今日总览聚合（`notifySummaryChanged` / `refreshAllSummaries` / `getTodayOverview`） |
 | `src/js/hub-app.js` | 外壳主控制器：懒挂载 + 空闲预加载保活 `iframe`、今日总览渲染、统一云同步中心交互、栖页私有书库快捷跳转、种树脉动反馈与根 `./sw.js` 注册 |
 | `manifest.json` | 统一 PWA 应用清单（`name: "森间 · 森屿 × 燃林 × 栖页"`、`short_name: "森间"`、`start_url: "./index.html"`、`scope: "./"`、`background_color/theme_color: "#f5f1e7"`） |
-| `sw.js` | 全站唯一 Service Worker（`grovehub-cache-v2`）：预缓存根目录与三个子应用的全部运行时静态资源，同源 GET 网络优先 + 离线回退，`activate` 清理所有旧版缓存，严格放行非 GET 与跨源请求（如 `https://api.github.com`） |
+| `sw.js` | 全站唯一 Service Worker（`grovehub-cache-v3`）：预缓存根目录与三个子应用的全部 58 条运行时静态资源（含栖页 `reader-draw.css` / `reader-draw.js`），同源 GET 网络优先 + 离线回退，`activate` 清理所有旧版缓存，严格放行非 GET 与跨源请求（如 `https://api.github.com`） |
 | `assets/icons/` | 统一品牌图标：`icon.svg`、`apple-touch-icon.png`（180×180）、`icon-512.png`（512×512，`any maskable`），融合森屿绿冠、燃林暖枫与栖页银杏/摊开纸书 |
 | `src/scripts/start-local.{ps1,bat}` | Windows 零依赖 PowerShell/.NET 静态服务（默认端口 `8766`，回退 `8789`，含完整 UTF-8 MIME 映射、目录 `index.html` 解析与严格 `403` 路径穿越拦截） |
 
@@ -70,10 +70,10 @@
 
 ### 2.4 子应用 3：栖页（GroveRead，`apps/groveread/`，`window.GroveRead`）
 
-* **界面与样式**：`apps/groveread/index.html`、`apps/groveread/src/css/style.css`、`apps/groveread/src/css/reader.css`、`apps/groveread/assets/icons/*`
-* **模块化脚本（15 个，按加载序）**：
-  1. `models.js`：常量（20 MB 上限、5 主题、4 字体、4 划线色）、SHA-256（含纯 JS 回退）及森屿兼容公式
-  2. `storage.js`：IndexedDB `GroveReadDB` v1（`books`、`bookFiles`、`bookmarks`、`highlights`、`readingLogs`、`meta`）+ `localStorage`/内存回退、无冲突合并、JSON 备份与 Markdown 笔记导出
+* **界面与样式**：`apps/groveread/index.html`、`apps/groveread/src/css/style.css`、`apps/groveread/src/css/reader.css`、`apps/groveread/src/css/reader-draw.css`、`apps/groveread/assets/icons/*`
+* **模块化脚本（16 个，按加载序）**：
+  1. `models.js`：常量（20 MB 上限、5 主题、4 字体、4 划线色、6 森系手绘色 `DRAW_COLORS` / `DRAW_COLOR_ORDER` 与涂画默认参数 `DRAW_DEFAULTS`）、SHA-256（含纯 JS 回退）及森屿兼容公式
+  2. `storage.js`：IndexedDB `GroveReadDB` v2（非破坏升级，含 `books`、`bookFiles`、`bookmarks`、`highlights`、`sketches`、`readingLogs`、`meta`）+ `localStorage`/内存回退、手绘涂画 CRUD 与 `deletedSketches` 墓碑合并、JSON 备份与 Markdown 笔记导出（含 `## 手绘涂画` 分章汇总）
   3. `crypto.js`：PBKDF2 (120,000 次, SHA-256) + AES-256-GCM 加解密与大文件安全分块 Base64
   4. `zip.js`：纯 JS ZIP 解析与原生 `DecompressionStream` / RFC 1951 Inflate 回退引擎
   5. `parser-epub.js`：EPUB 2/3 解析（OPF、NCX/NAV、≤35 KB 缩略封面、DOM 严格 XSS 清洗、Blob URL 追踪与销毁）
@@ -81,12 +81,30 @@
   7. `book-engine.js`：统一格式识别、SHA-256 跨设备一致 `bookId` 与 `BookSession` 全书检索/内链接口
   8. `timer.js`：活跃阅读计时器（仅阅读页前台可见且 2 分钟内交互时计时，15 秒落盘，每日达标温柔横幅提示一次）
   9. `stats.js`：阅读 KPI、连续达标天数、月度热力图与近 14 天趋势
-  10. `sync-gist.js`：私有 Gist（`groveread-library-sync.json`，可选 `groveread-e2ee-v1`）同步与 `applySharedConfig` 接口
+  10. `sync-gist.js`：私有 Gist（`groveread-library-sync.json`，保持 `schemaVersion: 1` 向后兼容并增量同步 `sketches`/`deletedSketches`，可选 `groveread-e2ee-v1`）同步与 `applySharedConfig` 接口
   11. `sync-repo.js`：私有 GitHub 仓库（`books/<sha256>.<ext>`）强校验与串行写队列，严控 `private === true` 且单本 `≤20 MB`
   12. `sync-groveday.js`：双模森屿手动联动（森间内联直连 `in-app` + 独立模式 `standalone-gist`）
-  13. `reader-view.js`：沉浸纸书排版（5 主题、宽屏双栏对开纸书、双锚点划线恢复、4 标签抽屉），打开/关闭书籍时自动调用 `hub.setImmersive(true/false)`
-  14. `app.js`：书架网格、拖拽导入、云同步与私有书库管理总控
-  15. `hub-bridge.js`：向 `window.parent.GroveHub` 注册 `groveread`（`getTodaySummary`、`applySharedSyncConfig`、`triggerCloudSync`、`openSyncModal`、`openPrivateRepoSync`）
+  13. `reader-draw.js`：书页自由手绘涂画引擎（`window.GroveRead.ReaderDraw`，详见 2.5 节）
+  14. `reader-view.js`：沉浸纸书排版（5 主题、宽屏双栏对开纸书、双锚点划线恢复、顶栏 `#r-draw-btn` 涂画开关、4 标签抽屉及「划线笔记」内 `划线批注 | 手绘涂画` 二级胶囊切换与跨章跳转），打开/关闭书籍时自动调用 `hub.setImmersive(true/false)`
+  15. `app.js`：书架网格、拖拽导入、云同步（含涂画变更自动触发防抖同步与远端同步后热刷新）与私有书库管理总控；统一跳过子应用独立 `./sw.js` 注册以消除独立打开 404
+  16. `hub-bridge.js`：向 `window.parent.GroveHub` 注册 `groveread`（`getTodaySummary`、`applySharedSyncConfig`、`triggerCloudSync`、`openSyncModal`、`openPrivateRepoSync`）
+
+### 2.5 栖页书页手绘涂画引擎（`reader-draw.js` / `reader-draw.css`）
+
+为支持桌面鼠标、iPad Apple Pencil 与手机单指在书页上自然勾画批注且不破坏多端自适应排版，涂画引擎采用**单视口高清画布 + 双层重排锚定**架构：
+
+* **画布与工具集**：
+  * 在 `#reader-view` 上叠加单视口 HiDPI `<canvas id="r-draw-canvas">`（`DPR` 上限锁至 `2`，兼顾 Retina 锐度与 iOS Safari 显存安全）；退出涂画时 `pointer-events: none` 零干扰正文，开启涂画后进入 `.reader-draw-active`（平滑隐藏阅读底栏，保持顶栏清晰并屏蔽正文选区/点击翻页）。
+  * 三种核心工具：**钢笔**（二次贝塞尔平滑连线，`1..12px`，预设 `1.8 / 3.2 / 6.0px` + 连续滑块）、**荧光笔**（`8..36px`，预设 `12 / 18 / 28px`，`alpha = 0.34`，浅色纸面采用离屏合成 + `mix-blend-mode: multiply` 防重叠发灰，暗色 `dusk`/`night` 切换 `normal`）、**整笔橡皮擦**（线段命中检测 `max(12, strokeWidth/2 + 8)px` 整笔移除并写入 `deletedSketches` 墓碑，支持撤销还原）。
+  * **6 色森系色盘 + 自定义取色**：`ink`（森墨，浅色主题 `#2c3e32` ↔ `dusk`/`night` 自动切换暖象牙 `#e8e0d2`）、`cinnabar`（朱砂红）、`pine`（林绿）、`ginkgo`（银杏金）、`indigo`（青黛蓝）、`plum`（梅绯紫），辅以自定义取色器；抬笔后执行 Ramer-Douglas-Peucker 路径抽稀（`epsilon = 1.2px`）压缩云同步体积。
+  * **多端输入与 50 步撤销重做**：基于统一 Pointer Events，支持 Apple Pencil 激活时自动防掌误触、双指在分页模式下横滑翻页 / 滚动模式下纵拖卷动；内置 50 步 Undo/Redo 栈并与 IndexedDB 实时同步，支持 `Ctrl/Cmd+Z`、`Ctrl/Cmd+Shift+Z`/`Ctrl+Y`（聚焦粗细滑块或取色器时仍生效）与 `Escape` 退出。
+  * **可折叠浮动笔盒（`#r-draw-dock`）与显隐胶囊（`#r-draw-hidden-pill`）**：支持一键收起至右下角不遮挡底部涂画区；清空按钮采用无弹窗 2 步内联确认（桌面 `确认清空?`、`≤520px` 窄屏切换紧凑 `确认?` 且豁免笔盒内 `pointerdown` 过早复位以杜绝裁剪与点击偏移）；隐藏笔迹时弹出轻量恢复胶囊。
+* **双层重排安全锚定（Reflow-Safe Anchoring）**：
+  * **像素精确快路径（`pagePoints`）**：同一分页/滚动模式、单双栏、字号、行高、页边距及视口尺寸（`±4px` 内）下，直接用归一化坐标 100% 像素级精准还原，且严格按 `layout.pageIndex` 隔离防串页。
+  * **语义重排回退路径（`anchor` + `anchorPoints`）**：当用户切换字号、单双栏、屏幕尺寸或分页 ↔ 滚动模式时，借助 `caretRangeFromPoint`/`caretPositionFromPoint` 记录的章节 `charOffset` 与确定性块级元素索引（`blockIndex`）重新定位当前段落原点，施加温和限幅缩放（`clamp(curFont / anchorFont, 0.78, 1.32)`）并按舞台视口裁剪，确保笔迹自动跟随对应段落并仅出现在目标页。
+* **管理、同步与导出闭环**：
+  * 保持阅读抽屉顶栏 4 标签单行布局不变，在「划线笔记」内新增 `划线批注 | 手绘涂画` 双胶囊子切换，按章节汇总笔数与摘录，支持一键跨章跳转（并触发 1.5s 笔迹脉冲高亮）、显隐切换、删除本章与 2 步确认清空本书。
+  * `GroveReadDB` 非破坏升级至 v2 新增 `sketches` 表（`by_bookId` 索引）；私有 Gist 同步保持 `schemaVersion: 1` 无缝向后兼容并按 `updatedAt` + `deletedSketches` 墓碑无冲突合并；全量 JSON 备份（`replace`/`merge`）与单书 Markdown 导出（追加 `## 手绘涂画` 分章摘要）完整覆盖。
 
 ---
 
@@ -156,7 +174,7 @@ $$\text{kcal/min} = \frac{\text{MET} \times 3.5 \times \text{weightKg}}{200}$$
 |---|---|---|---|
 | 森屿 | `GroveDayDB` v1 | `habits`、`entries`、`meta` | `groveday_local_storage_v1` |
 | 燃林 | `GroveFitDB` v1 | `workoutLogs`、`customExercises`、`meta` | `grovefit_fallback_v1` |
-| 栖页 | `GroveReadDB` v1 | `books`、`bookFiles`、`bookmarks`、`highlights`、`readingLogs`、`meta` | `localStorage` + 会话内存 `Map` |
+| 栖页 | `GroveReadDB` v2 | `books`、`bookFiles`、`bookmarks`、`highlights`、`sketches`、`readingLogs`、`meta` | `localStorage` + 会话内存 `Map` |
 
 ### 5.2 安全与隐私防护清单
 | 风险面 | 防护机制 |

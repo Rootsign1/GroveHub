@@ -229,16 +229,9 @@
   // ==================== Service Worker ====================
 
   function registerServiceWorker() {
-    if (getParentHub()) return;
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-    const proto = window.location && window.location.protocol;
-    const host = window.location && window.location.hostname;
-    const isSecure = proto === 'https:' || host === 'localhost' || host === '127.0.0.1';
-    if (!isSecure) return;
-
-    navigator.serviceWorker.register('./sw.js').catch((err) => {
-      console.warn('[GroveRead] Service Worker registration skipped:', err);
-    });
+    // Unified Service Worker is registered exclusively by the root GroveHub shell
+    // (src/js/hub-app.js -> ./sw.js) per AGENTS.md; skip sub-app ./sw.js registration
+    // so standalone mode never triggers a 404 or conflicting SW scope.
   }
 
   // ==================== Modal Management ====================
@@ -2243,6 +2236,11 @@
             GroveRead.GistSync.scheduleSync();
           }
         },
+        onSketchChange: () => {
+          if (GroveRead.GistSync && GroveRead.GistSync.isConfigured()) {
+            GroveRead.GistSync.scheduleSync();
+          }
+        },
         onSettingsChange: async (nextSettings) => {
           state.settings = Object.assign({}, state.settings || {}, nextSettings || {});
           try {
@@ -2300,6 +2298,22 @@
           if (GroveRead.ReaderView && typeof GroveRead.ReaderView.isOpen === 'function' && GroveRead.ReaderView.isOpen()) {
             if (typeof GroveRead.ReaderView.applySettings === 'function' && state.settings) {
               GroveRead.ReaderView.applySettings(state.settings);
+            }
+            if (
+              state.activeBookId &&
+              GroveRead.Storage &&
+              typeof GroveRead.Storage.getSketches === 'function' &&
+              typeof GroveRead.ReaderView.refreshSketches === 'function'
+            ) {
+              const targetBookId = state.activeBookId;
+              try {
+                const sketches = await GroveRead.Storage.getSketches(targetBookId);
+                if (GroveRead.ReaderView.isOpen() && state.activeBookId === targetBookId) {
+                  GroveRead.ReaderView.refreshSketches(sketches);
+                }
+              } catch (err) {
+                console.warn('[GroveRead] Failed to refresh sketches after sync:', err);
+              }
             }
           }
         }
