@@ -107,8 +107,23 @@
     return Math.round(n * 10) / 10;
   }
 
+  function round3(n) {
+    return Math.round(n * 1000) / 1000;
+  }
+
   function round4(n) {
     return Math.round(n * 10000) / 10000;
+  }
+
+  function clearBrowserSelection() {
+    if (global.getSelection) {
+      try {
+        var s = global.getSelection();
+        if (s && s.rangeCount > 0) {
+          s.removeAllRanges();
+        }
+      } catch (_) {}
+    }
   }
 
   function isDarkTheme(themeId) {
@@ -255,7 +270,9 @@
   var bound = {
     contentTransitionEnd: null,
     docPointerDown: null,
-    winResize: null
+    winResize: null,
+    rootSelectGuard: null,
+    rootContextGuard: null
   };
 
   /* ---------- Callback Bridges ---------- */
@@ -390,6 +407,12 @@
     if (state.contentEl && bound.contentTransitionEnd) {
       state.contentEl.removeEventListener('transitionend', bound.contentTransitionEnd);
     }
+    if (state.rootEl && bound.rootSelectGuard) {
+      state.rootEl.removeEventListener('selectstart', bound.rootSelectGuard, true);
+    }
+    if (state.rootEl && bound.rootContextGuard) {
+      state.rootEl.removeEventListener('contextmenu', bound.rootContextGuard, true);
+    }
     if (bound.docPointerDown) {
       document.removeEventListener('pointerdown', bound.docPointerDown, true);
     }
@@ -403,6 +426,8 @@
     }
 
     bound.contentTransitionEnd = null;
+    bound.rootSelectGuard = null;
+    bound.rootContextGuard = null;
     bound.docPointerDown = null;
     bound.winResize = null;
   }
@@ -575,9 +600,56 @@
         scheduleRender();
       }
     });
-    dom.canvas.addEventListener('contextmenu', function (e) {
-      if (state.drawMode) e.preventDefault();
+
+    // iOS Safari anti-selection / anti-callout / anti-pinch guards (canvas ONLY, never dock)
+    dom.canvas.addEventListener('touchstart', function (e) {
+      if (!state.drawMode) return;
+      e.preventDefault();
+      clearBrowserSelection();
+    }, { passive: false });
+    dom.canvas.addEventListener('touchmove', function (e) {
+      if (!state.drawMode) return;
+      e.preventDefault();
+      clearBrowserSelection();
+    }, { passive: false });
+    dom.canvas.addEventListener('selectstart', function (e) {
+      if (!state.drawMode) return;
+      e.preventDefault();
+      clearBrowserSelection();
     });
+    dom.canvas.addEventListener('contextmenu', function (e) {
+      if (!state.drawMode) return;
+      e.preventDefault();
+      clearBrowserSelection();
+    });
+    dom.canvas.addEventListener('dragstart', function (e) {
+      if (!state.drawMode) return;
+      e.preventDefault();
+    });
+    dom.canvas.addEventListener('gesturestart', function (e) {
+      if (!state.drawMode) return;
+      e.preventDefault();
+    }, { passive: false });
+    dom.canvas.addEventListener('gesturechange', function (e) {
+      if (!state.drawMode) return;
+      e.preventDefault();
+    }, { passive: false });
+
+    // Capture-phase selection/callout guard on reader root while drawing
+    bound.rootSelectGuard = function (e) {
+      if (!state.drawMode) return;
+      if (isTextEntryTarget(e.target)) return;
+      e.preventDefault();
+      clearBrowserSelection();
+    };
+    bound.rootContextGuard = function (e) {
+      if (!state.drawMode) return;
+      if (isTextEntryTarget(e.target)) return;
+      e.preventDefault();
+      clearBrowserSelection();
+    };
+    state.rootEl.addEventListener('selectstart', bound.rootSelectGuard, true);
+    state.rootEl.addEventListener('contextmenu', bound.rootContextGuard, true);
 
     // Dock tool selection
     dom.dock.addEventListener('click', function (e) {
@@ -1260,47 +1332,51 @@
     return null;
   }
 
+  function _rawHitTestCaret(x, y) {
+    if (!state.contentEl) return null;
+    var node = null;
+    var offset = 0;
+
+    if (typeof document.caretRangeFromPoint === 'function') {
+      var range = document.caretRangeFromPoint(x, y);
+      if (range) {
+        node = range.startContainer;
+        offset = range.startOffset;
+      }
+    } else if (typeof document.caretPositionFromPoint === 'function') {
+      var pos = document.caretPositionFromPoint(x, y);
+      if (pos) {
+        node = pos.offsetNode;
+        offset = pos.offset;
+      }
+    }
+
+    if (node && state.contentEl.contains(node)) {
+      if (node.nodeType === Node.TEXT_NODE && (node.nodeValue || '').length > 0) {
+        return { node: node, offset: offset };
+      }
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        var walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null);
+        var firstText = walker.nextNode();
+        if (firstText && (firstText.nodeValue || '').trim()) {
+          return { node: firstText, offset: 0 };
+        }
+      }
+    }
+    return null;
+  }
+
   function hitTestCaretInContent(x, y) {
     if (!state.contentEl || !dom.canvas) return null;
     var prevPE = dom.canvas.style.pointerEvents;
     dom.canvas.style.pointerEvents = 'none';
     try {
-      var node = null;
-      var offset = 0;
-
-      if (typeof document.caretRangeFromPoint === 'function') {
-        var range = document.caretRangeFromPoint(x, y);
-        if (range) {
-          node = range.startContainer;
-          offset = range.startOffset;
-        }
-      } else if (typeof document.caretPositionFromPoint === 'function') {
-        var pos = document.caretPositionFromPoint(x, y);
-        if (pos) {
-          node = pos.offsetNode;
-          offset = pos.offset;
-        }
-      }
-
-      if (node && state.contentEl.contains(node)) {
-        if (node.nodeType === Node.TEXT_NODE && (node.nodeValue || '').length > 0) {
-          return { node: node, offset: offset };
-        }
-        // If hit element node, find first child text node
-        if (node.nodeType === Node.ELEMENT_NODE) {
-          var walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null);
-          var firstText = walker.nextNode();
-          if (firstText && (firstText.nodeValue || '').trim()) {
-            return { node: firstText, offset: 0 };
-          }
-        }
-      }
+      return _rawHitTestCaret(x, y);
     } catch (e) {
-      // ignore hit-test errors
+      return null;
     } finally {
       dom.canvas.style.pointerEvents = prevPE;
     }
-    return null;
   }
 
   function rectDistanceSqToPoint(rect, x, y) {
@@ -1313,19 +1389,190 @@
     return dx * dx + dy * dy;
   }
 
-  function findNearestBlock(cx, cy) {
+  function rectDistXToPoint(rect, x) {
+    if (x < rect.left) return rect.left - x;
+    if (x > rect.right) return x - rect.right;
+    return 0;
+  }
+
+  function rectDistYToPoint(rect, y) {
+    if (y < rect.top) return rect.top - y;
+    if (y > rect.bottom) return y - rect.bottom;
+    return 0;
+  }
+
+  function getColumnBoundsAtX(cur, clientX) {
+    var vpRect = cur.vpRect;
+    var vpW = Math.max(1, cur.vpW);
+    if (cur.pageMode === 'paginated' && cur.isDual) {
+      var colGap = (vpW % 2 === 0) ? 64 : 65;
+      var colW = (vpW - colGap) / 2;
+      var midX = vpRect.left + vpW * 0.5;
+      if (clientX <= midX) {
+        return { left: vpRect.left, right: vpRect.left + colW, width: colW, colIndex: 0 };
+      }
+      return { left: vpRect.right - colW, right: vpRect.right, width: colW, colIndex: 1 };
+    }
+    return { left: vpRect.left, right: vpRect.right, width: vpW, colIndex: 0 };
+  }
+
+  function isReplacedBlockTag(el) {
+    if (!el || !el.tagName) return false;
+    var tag = el.tagName.toUpperCase();
+    return tag === 'IMG' || tag === 'TABLE' || tag === 'SVG' || tag === 'HR' || tag === 'VIDEO' || tag === 'CANVAS';
+  }
+
+  function getBlockColumnRect(el, nearX, nearY, cur, txDeltaX, opts) {
+    if (!el || !cur) return null;
+    var shiftX = Number(txDeltaX) || 0;
+    var vpRect = cur.vpRect;
+    var onlyVisible = Boolean(opts && opts.onlyVisible);
+    var preferEdge = (opts && opts.preferEdge) || 'top';
+
+    if (isReplacedBlockTag(el)) {
+      var rr = el.getBoundingClientRect();
+      if (!rr || (rr.width === 0 && rr.height === 0)) return null;
+      var shifted = {
+        left: rr.left + shiftX,
+        right: rr.right + shiftX,
+        top: rr.top,
+        bottom: rr.bottom,
+        width: rr.width,
+        height: rr.height
+      };
+      if (onlyVisible && cur.pageMode === 'paginated') {
+        if (shifted.right < vpRect.left - 24 || shifted.left > vpRect.right + 24) return null;
+      }
+      return shifted;
+    }
+
+    var rects = [];
+    try {
+      var r = document.createRange();
+      r.selectNodeContents(el);
+      var raw = r.getClientRects();
+      for (var i = 0; i < raw.length; i++) {
+        var c = raw[i];
+        if (!c || (c.width <= 0.5 && c.height <= 0.5)) continue;
+        rects.push({
+          left: c.left + shiftX,
+          right: c.right + shiftX,
+          top: c.top,
+          bottom: c.bottom,
+          width: c.width,
+          height: c.height
+        });
+      }
+    } catch (e) {}
+
+    if (!rects.length) {
+      var br = el.getBoundingClientRect();
+      if (!br || (br.width === 0 && br.height === 0)) return null;
+      var fb = {
+        left: br.left + shiftX,
+        right: br.right + shiftX,
+        top: br.top,
+        bottom: br.bottom,
+        width: br.width,
+        height: br.height
+      };
+      if (onlyVisible && cur.pageMode === 'paginated') {
+        if (fb.right < vpRect.left - 24 || fb.left > vpRect.right + 24) return null;
+      }
+      return fb;
+    }
+
+    if (cur.pageMode === 'scroll') {
+      var uL = Infinity, uT = Infinity, uR = -Infinity, uB = -Infinity;
+      for (var s = 0; s < rects.length; s++) {
+        if (rects[s].left < uL) uL = rects[s].left;
+        if (rects[s].top < uT) uT = rects[s].top;
+        if (rects[s].right > uR) uR = rects[s].right;
+        if (rects[s].bottom > uB) uB = rects[s].bottom;
+      }
+      return { left: uL, top: uT, right: uR, bottom: uB, width: Math.max(1, uR - uL), height: Math.max(1, uB - uT) };
+    }
+
+    // Paginated mode: cluster line rects by column bucket so a paragraph spanning
+    // two columns or two pages NEVER yields a giant multi-column union rect.
+    var vpW = Math.max(1, cur.vpW);
+    var colGap = cur.isDual ? ((vpW % 2 === 0) ? 64 : 65) : (global.innerWidth <= 600 ? 32 : 48);
+    var colStride = cur.isDual ? ((vpW - colGap) * 0.5 + colGap) : (cur.pageStep || (vpW + colGap));
+    colStride = Math.max(80, colStride);
+
+    var bucketMap = new Map();
+    for (var j = 0; j < rects.length; j++) {
+      var rc = rects[j];
+      var centerX = (rc.left + rc.right) * 0.5;
+      var bucket = Math.floor((centerX - vpRect.left + colGap * 0.25) / colStride);
+      var cl = bucketMap.get(bucket);
+      if (!cl) {
+        bucketMap.set(bucket, {
+          bucket: bucket,
+          left: rc.left,
+          top: rc.top,
+          right: rc.right,
+          bottom: rc.bottom
+        });
+      } else {
+        if (rc.left < cl.left) cl.left = rc.left;
+        if (rc.top < cl.top) cl.top = rc.top;
+        if (rc.right > cl.right) cl.right = rc.right;
+        if (rc.bottom > cl.bottom) cl.bottom = rc.bottom;
+      }
+    }
+
+    var clusters = Array.from(bucketMap.values()).sort(function (a, b) {
+      return a.bucket - b.bucket;
+    });
+    for (var k = 0; k < clusters.length; k++) {
+      clusters[k].width = Math.max(1, clusters[k].right - clusters[k].left);
+      clusters[k].height = Math.max(1, clusters[k].bottom - clusters[k].top);
+    }
+
+    var hasNear = typeof nearX === 'number' && !isNaN(nearX) && typeof nearY === 'number' && !isNaN(nearY);
+    if (hasNear) {
+      var bestCluster = clusters[0];
+      var bestDist = Infinity;
+      for (var m = 0; m < clusters.length; m++) {
+        var dSq = rectDistanceSqToPoint(clusters[m], nearX, nearY);
+        if (dSq < bestDist) {
+          bestDist = dSq;
+          bestCluster = clusters[m];
+        }
+      }
+      return bestCluster;
+    }
+
+    var visible = clusters.filter(function (cl) {
+      return cl.right >= vpRect.left - 24 && cl.left <= vpRect.right + 24;
+    });
+    if (visible.length) {
+      return preferEdge === 'bottom' ? visible[visible.length - 1] : visible[0];
+    }
+    if (onlyVisible) return null;
+    return preferEdge === 'bottom' ? clusters[clusters.length - 1] : clusters[0];
+  }
+
+  function findNearestBlockInColumn(cx, cy, cur, colBounds, blocks) {
     if (!state.contentEl) return null;
-    var blocks = state.contentEl.querySelectorAll(BLOCK_SELECTOR);
+    var list = blocks || state.contentEl.querySelectorAll(BLOCK_SELECTOR);
     var bestIdx = -1;
     var bestRect = null;
     var bestEl = null;
     var bestDistSq = Infinity;
     var bestArea = Infinity;
 
-    for (var i = 0; i < blocks.length; i++) {
-      var el = blocks[i];
-      var r = el.getBoundingClientRect();
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      var r = cur
+        ? getBlockColumnRect(el, cx, cy, cur, 0, { onlyVisible: cur.pageMode === 'paginated' })
+        : el.getBoundingClientRect();
       if (!r || (r.width === 0 && r.height === 0)) continue;
+      if (colBounds && cur && cur.pageMode === 'paginated' && cur.isDual) {
+        var rCx = (r.left + r.right) * 0.5;
+        if (rCx < colBounds.left - 24 || rCx > colBounds.right + 24) continue;
+      }
       var dSq = rectDistanceSqToPoint(r, cx, cy);
       var area = Math.max(1, r.width * r.height);
       if (dSq < bestDistSq - 0.5 || (Math.abs(dSq - bestDistSq) <= 0.5 && area < bestArea)) {
@@ -1337,8 +1584,33 @@
       }
     }
 
+    if (bestIdx === -1 && colBounds) {
+      return findNearestBlockInColumn(cx, cy, cur, null, list);
+    }
     if (bestIdx === -1) return null;
     return { index: bestIdx, rect: bestRect, element: bestEl };
+  }
+
+  function findEnclosingBlockIndex(node, blocks) {
+    if (!node || !blocks || !blocks.length) return -1;
+    var bestIdx = -1;
+    var bestDepth = -1;
+    for (var i = 0; i < blocks.length; i++) {
+      var el = blocks[i];
+      if (!el || !el.contains(node)) continue;
+      // Prefer innermost matching block (e.g. p inside blockquote)
+      var depth = 0;
+      var p = el;
+      while (p && p !== state.contentEl) {
+        depth++;
+        p = p.parentNode;
+      }
+      if (depth >= bestDepth) {
+        bestDepth = depth;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
   }
 
   function buildExcerpt(plainText, charOffset, fallbackEl) {
@@ -1365,7 +1637,10 @@
     var vpH = Math.max(1, Math.round(vpRect.height));
     var pageMode = settings.pageMode === 'scroll' ? 'scroll' : 'paginated';
     var isDual = Boolean(ctx.isDual) && pageMode === 'paginated';
-    var colWidth = isDual ? Math.round((vpW - 64) / 2) : vpW;
+    var colGap = isDual ? ((vpW % 2 === 0) ? 64 : 65) : 0;
+    var colWidth = isDual ? (vpW - colGap) / 2 : vpW;
+    var fontSize = Number(settings.fontSize) || 18;
+    var lineHeight = Number(settings.lineHeight) || 1.85;
 
     return {
       pageMode: pageMode,
@@ -1373,14 +1648,415 @@
       pageIndex: pageMode === 'paginated' ? (Number(ctx.pageIndex) || 0) : 0,
       totalPages: pageMode === 'paginated' ? Math.max(1, Number(ctx.totalPages) || 1) : 1,
       pageStep: Number(ctx.pageStep) || 0,
-      fontSize: Number(settings.fontSize) || 18,
-      lineHeight: Number(settings.lineHeight) || 1.85,
+      fontSize: fontSize,
+      lineHeight: lineHeight,
+      lineHeightPx: Math.max(16, fontSize * lineHeight),
       margin: settings.margin || 'medium',
       vpW: vpW,
       vpH: vpH,
       colWidth: Math.max(80, colWidth),
       vpRect: vpRect,
       contentRect: contentRect
+    };
+  }
+
+  function samplePolylineProbes(flatPts, maxProbes) {
+    var count = Math.floor(flatPts.length / 2);
+    if (count === 0) return [];
+    if (count === 1) return [[flatPts[0], flatPts[1]]];
+
+    // Arc-length uniform sampling (even when RDP simplified a long line to 2-3 vertices!)
+    var cumLen = new Array(count);
+    cumLen[0] = 0;
+    for (var j = 1; j < count; j++) {
+      var dx = flatPts[j * 2] - flatPts[(j - 1) * 2];
+      var dy = flatPts[j * 2 + 1] - flatPts[(j - 1) * 2 + 1];
+      cumLen[j] = cumLen[j - 1] + Math.sqrt(dx * dx + dy * dy);
+    }
+    var totalLen = cumLen[count - 1];
+    if (totalLen <= 12) {
+      var direct = [];
+      for (var i = 0; i < flatPts.length; i += 2) {
+        direct.push([flatPts[i], flatPts[i + 1]]);
+      }
+      return direct;
+    }
+
+    var probeCount = clamp(Math.ceil(totalLen / 18) + 1, 2, Math.max(2, maxProbes));
+    var probes = [[flatPts[0], flatPts[1]]];
+    var segments = Math.max(2, probeCount - 1);
+    var cursor = 0;
+    for (var s = 1; s < segments; s++) {
+      var target = (s / segments) * totalLen;
+      while (cursor < count - 2 && cumLen[cursor + 1] < target) {
+        cursor++;
+      }
+      var segStart = cumLen[cursor];
+      var segLen = Math.max(0.0001, cumLen[cursor + 1] - segStart);
+      var t = clamp((target - segStart) / segLen, 0, 1);
+      var x = flatPts[cursor * 2] + (flatPts[(cursor + 1) * 2] - flatPts[cursor * 2]) * t;
+      var y = flatPts[cursor * 2 + 1] + (flatPts[(cursor + 1) * 2 + 1] - flatPts[cursor * 2 + 1]) * t;
+      probes.push([x, y]);
+    }
+    probes.push([flatPts[(count - 1) * 2], flatPts[(count - 1) * 2 + 1]]);
+    return probes;
+  }
+
+  function computePolylineLength(flatPts) {
+    var total = 0;
+    for (var i = 2; i < flatPts.length; i += 2) {
+      var dx = flatPts[i] - flatPts[i - 2];
+      var dy = flatPts[i + 1] - flatPts[i - 1];
+      total += Math.sqrt(dx * dx + dy * dy);
+    }
+    return total;
+  }
+
+  function findTextNodeAtOffset(textNodes, charOffset) {
+    if (!textNodes || !textNodes.length || charOffset < 0) return null;
+    var lo = 0;
+    var hi = textNodes.length - 1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      var entry = textNodes[mid];
+      if (charOffset < entry.start) {
+        hi = mid - 1;
+      } else if (charOffset >= entry.end) {
+        lo = mid + 1;
+      } else {
+        return { node: entry.node, offset: charOffset - entry.start };
+      }
+    }
+    var last = textNodes[textNodes.length - 1];
+    if (last && charOffset >= last.end) {
+      return { node: last.node, offset: Math.max(0, last.length - 1) };
+    }
+    return null;
+  }
+
+  function findTextNodeEndAtOffset(textNodes, endOffset) {
+    if (!textNodes || !textNodes.length || endOffset <= 0) return null;
+    var lo = 0;
+    var hi = textNodes.length - 1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      var entry = textNodes[mid];
+      if (endOffset <= entry.start) {
+        hi = mid - 1;
+      } else if (endOffset > entry.end) {
+        lo = mid + 1;
+      } else {
+        return { node: entry.node, offset: endOffset - entry.start };
+      }
+    }
+    var last = textNodes[textNodes.length - 1];
+    if (last && endOffset >= last.end) {
+      return { node: last.node, offset: last.length };
+    }
+    return null;
+  }
+
+  function getSpanRawClientRects(spanStart, spanEnd, textCollected, txDeltaX) {
+    if (!textCollected || !textCollected.nodes.length) return [];
+    var totalLen = textCollected.fullText.length;
+    var s = clamp(Math.floor(Number(spanStart) || 0), 0, Math.max(0, totalLen - 1));
+    var e = clamp(Math.floor(Number(spanEnd) || 0), s + 1, totalLen);
+    var startLoc = findTextNodeAtOffset(textCollected.nodes, s);
+    var endLoc = findTextNodeEndAtOffset(textCollected.nodes, e);
+    if (!startLoc || !endLoc) return [];
+
+    var shiftX = Number(txDeltaX) || 0;
+    var out = [];
+    try {
+      var r = document.createRange();
+      r.setStart(startLoc.node, startLoc.offset);
+      r.setEnd(endLoc.node, endLoc.offset);
+      var raw = r.getClientRects();
+      for (var i = 0; i < raw.length; i++) {
+        var rc = raw[i];
+        if (!rc || rc.width <= 0.5 || rc.height <= 0.5) continue;
+        out.push({
+          left: rc.left + shiftX,
+          right: rc.right + shiftX,
+          top: rc.top,
+          bottom: rc.bottom,
+          width: rc.width,
+          height: rc.height
+        });
+      }
+    } catch (err) {}
+    return out;
+  }
+
+  function mergeSameLineRects(rects, cur) {
+    if (!rects || rects.length <= 1) return rects ? rects.slice() : [];
+    var sorted = rects.slice().sort(function (a, b) {
+      var colA = cur ? getColumnBoundsAtX(cur, (a.left + a.right) * 0.5).colIndex : 0;
+      var colB = cur ? getColumnBoundsAtX(cur, (b.left + b.right) * 0.5).colIndex : 0;
+      if (colA !== colB) return colA - colB;
+      if (Math.abs(a.top - b.top) > 6) return a.top - b.top;
+      return a.left - b.left;
+    });
+
+    var merged = [Object.assign({}, sorted[0])];
+    for (var i = 1; i < sorted.length; i++) {
+      var prev = merged[merged.length - 1];
+      var next = sorted[i];
+      var sameCol = !cur || (getColumnBoundsAtX(cur, (prev.left + prev.right) * 0.5).colIndex ===
+                             getColumnBoundsAtX(cur, (next.left + next.right) * 0.5).colIndex);
+      var overlapY = Math.min(prev.bottom, next.bottom) - Math.max(prev.top, next.top);
+      var minH = Math.min(prev.height, next.height);
+      if (sameCol && (Math.abs(prev.top - next.top) <= 6 || overlapY >= minH * 0.45)) {
+        prev.left = Math.min(prev.left, next.left);
+        prev.right = Math.max(prev.right, next.right);
+        prev.top = Math.min(prev.top, next.top);
+        prev.bottom = Math.max(prev.bottom, next.bottom);
+        prev.width = Math.max(1, prev.right - prev.left);
+        prev.height = Math.max(1, prev.bottom - prev.top);
+      } else {
+        merged.push(Object.assign({}, next));
+      }
+    }
+    return merged;
+  }
+
+  function unionRects(rects) {
+    if (!rects || !rects.length) return null;
+    var l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (var i = 0; i < rects.length; i++) {
+      if (rects[i].left < l) l = rects[i].left;
+      if (rects[i].top < t) t = rects[i].top;
+      if (rects[i].right > r) r = rects[i].right;
+      if (rects[i].bottom > b) b = rects[i].bottom;
+    }
+    if (!isFinite(l) || !isFinite(t)) return null;
+    return { left: l, top: t, right: r, bottom: b, width: Math.max(1, r - l), height: Math.max(1, b - t) };
+  }
+
+  function finalizeSpanCandidate(hits, bbox, colBounds, textCollected) {
+    if (!hits || !hits.length || !textCollected || !textCollected.fullText.length) return null;
+
+    var blockCounts = new Map();
+    var dominantBlock = -1;
+    var dominantCount = 0;
+    for (var i = 0; i < hits.length; i++) {
+      var bIdx = hits[i].blockIndex;
+      if (bIdx < 0) continue;
+      var c = (blockCounts.get(bIdx) || 0) + 1;
+      blockCounts.set(bIdx, c);
+      if (c > dominantCount) {
+        dominantCount = c;
+        dominantBlock = bIdx;
+      }
+    }
+
+    var sameBlock = dominantBlock >= 0 && (dominantCount / hits.length) >= 0.75;
+    if (!sameBlock) return null;
+
+    var filtered = hits.filter(function (h) { return h.blockIndex === dominantBlock; });
+    if (!filtered.length) return null;
+
+    var fullText = textCollected.fullText;
+    var minOff = Infinity;
+    var maxOff = -1;
+    for (var j = 0; j < filtered.length; j++) {
+      if (filtered[j].globalOffset < minOff) minOff = filtered[j].globalOffset;
+      if (filtered[j].globalOffset > maxOff) maxOff = filtered[j].globalOffset;
+    }
+    if (minOff < 0 || maxOff < minOff) return null;
+
+    var spanStart = clamp(minOff, 0, fullText.length - 1);
+    var spanEnd = clamp(maxOff + 1, spanStart + 1, fullText.length);
+
+    // Trim whitespace & any 1-char overshoot completely outside stroke horizontal span
+    var trimGuard = 0;
+    while (spanStart < spanEnd - 1 && trimGuard < 4) {
+      trimGuard++;
+      if (/\s/.test(fullText.charAt(spanStart))) {
+        spanStart++;
+        continue;
+      }
+      var locS = findTextNodeAtOffset(textCollected.nodes, spanStart);
+      var rS = locS ? getRangeRectForNodeOffset(locS.node, locS.offset) : null;
+      if (rS && rS.right < bbox.minX - 6) {
+        spanStart++;
+        continue;
+      }
+      break;
+    }
+    trimGuard = 0;
+    while (spanEnd > spanStart + 1 && trimGuard < 4) {
+      trimGuard++;
+      if (/\s/.test(fullText.charAt(spanEnd - 1))) {
+        spanEnd--;
+        continue;
+      }
+      var locE = findTextNodeAtOffset(textCollected.nodes, spanEnd - 1);
+      var rE = locE ? getRangeRectForNodeOffset(locE.node, locE.offset) : null;
+      if (rE && rE.left > bbox.maxX + 6) {
+        spanEnd--;
+        continue;
+      }
+      break;
+    }
+
+    var rawRects = getSpanRawClientRects(spanStart, spanEnd, textCollected, 0);
+    var colRects = rawRects.filter(function (rc) {
+      return rc.right >= colBounds.left - 12 && rc.left <= colBounds.right + 12;
+    });
+    var spanRect = unionRects(colRects.length ? colRects : rawRects);
+    if (!spanRect) return null;
+
+    return {
+      spanStart: spanStart,
+      spanEnd: spanEnd,
+      spanBlockIndex: dominantBlock,
+      sameBlock: true,
+      spanRect: spanRect,
+      hitCount: filtered.length
+    };
+  }
+
+  function extractCoveredTextSpan(simplifiedPts, bbox, colBounds, cur, blocks, textCollected) {
+    if (!state.contentEl || !dom.canvas || !textCollected || !textCollected.nodes.length) {
+      return { strokeSpan: null, enclosureSpan: null, firstHit: null };
+    }
+
+    var nodeStartMap = new Map();
+    for (var n = 0; n < textCollected.nodes.length; n++) {
+      nodeStartMap.set(textCollected.nodes[n].node, textCollected.nodes[n].start);
+    }
+
+    var strokeProbes = samplePolylineProbes(simplifiedPts, 16);
+    var interiorProbes = [];
+    if (bbox.width >= 16 && bbox.height >= 10 && bbox.height <= cur.lineHeightPx * 3.8) {
+      var xSteps = clamp(Math.round(bbox.width / Math.max(18, cur.fontSize * 1.1)), 3, 7);
+      var ySamples = [(bbox.minY + bbox.maxY) * 0.5];
+      if (bbox.height > cur.lineHeightPx * 1.25) {
+        ySamples = [
+          bbox.minY + bbox.height * 0.30,
+          (bbox.minY + bbox.maxY) * 0.5,
+          bbox.minY + bbox.height * 0.70
+        ];
+      }
+      for (var yi = 0; yi < ySamples.length; yi++) {
+        for (var xi = 0; xi < xSteps; xi++) {
+          var frac = xSteps === 1 ? 0.5 : (0.12 + 0.76 * (xi / (xSteps - 1)));
+          interiorProbes.push([bbox.minX + bbox.width * frac, ySamples[yi]]);
+        }
+      }
+    }
+
+    var strokeHits = [];
+    var interiorHits = [];
+    var firstHit = null;
+
+    var maxStrokeDistX = cur.fontSize * 1.4;
+    var maxStrokeDistY = cur.lineHeightPx * 1.15;
+    var maxInteriorDistX = cur.fontSize * 0.85;
+    var maxInteriorDistY = cur.lineHeightPx * 0.65;
+
+    var prevPE = dom.canvas.style.pointerEvents;
+    dom.canvas.style.pointerEvents = 'none';
+    try {
+      var runProbe = function (px, py, isInterior) {
+        var hit = _rawHitTestCaret(px, py);
+        if (!hit || !hit.node) return;
+        var nodeLen = (hit.node.nodeValue || '').length;
+        if (!nodeLen) return;
+
+        var hitNode = hit.node;
+        var charLocal = clamp(hit.offset, 0, Math.max(0, nodeLen - 1));
+        var cr = getRangeRectForNodeOffset(hitNode, charLocal);
+        if (!cr || (cr.width <= 0 && cr.height <= 0)) return;
+
+        // If caret snapped to next char (including across soft line-wrap to line 2 left margin),
+        // compare 2D distance to the preceding char and adopt it whenever closer.
+        if (px < cr.left - 1 || rectDistXToPoint(cr, px) > 2 || rectDistYToPoint(cr, py) > 2) {
+          var curDistSq = rectDistanceSqToPoint(cr, px, py);
+          if (hit.offset > 0) {
+            var prevCr = getRangeRectForNodeOffset(hitNode, hit.offset - 1);
+            if (prevCr && rectDistanceSqToPoint(prevCr, px, py) < curDistSq) {
+              charLocal = hit.offset - 1;
+              cr = prevCr;
+            }
+          } else {
+            var curBaseStart = nodeStartMap.get(hitNode);
+            if (typeof curBaseStart === 'number' && curBaseStart > 0) {
+              var prevLoc = findTextNodeAtOffset(textCollected.nodes, curBaseStart - 1);
+              if (prevLoc && prevLoc.node) {
+                var prevNodeCr = getRangeRectForNodeOffset(prevLoc.node, prevLoc.offset);
+                if (prevNodeCr && rectDistanceSqToPoint(prevNodeCr, px, py) < curDistSq) {
+                  hitNode = prevLoc.node;
+                  charLocal = prevLoc.offset;
+                  cr = prevNodeCr;
+                }
+              }
+            }
+          }
+        }
+
+        var crCx = (cr.left + cr.right) * 0.5;
+        var crCy = (cr.top + cr.bottom) * 0.5;
+        if (crCx < colBounds.left - 8 || crCx > colBounds.right + 8) return;
+
+        var dx = rectDistXToPoint(cr, px);
+        var dy = rectDistYToPoint(cr, py);
+
+        if (isInterior) {
+          if (dx > maxInteriorDistX || dy > maxInteriorDistY) return;
+          if (crCx < bbox.minX - 4 || crCx > bbox.maxX + 4 || crCy < bbox.minY - 4 || crCy > bbox.maxY + 4) {
+            return;
+          }
+        } else {
+          if (dx > maxStrokeDistX || dy > maxStrokeDistY) return;
+        }
+
+        var baseStart = nodeStartMap.get(hitNode);
+        var globalOffset = typeof baseStart === 'number'
+          ? (baseStart + charLocal)
+          : domPointToOffset(state.contentEl, hitNode, charLocal);
+        if (globalOffset < 0) return;
+
+        var blockIdx = findEnclosingBlockIndex(hitNode, blocks);
+        var entry = {
+          node: hitNode,
+          offset: charLocal,
+          globalOffset: globalOffset,
+          blockIndex: blockIdx,
+          rect: cr
+        };
+        if (!firstHit) firstHit = entry;
+        if (isInterior) {
+          interiorHits.push(entry);
+        } else {
+          strokeHits.push(entry);
+        }
+      };
+
+      for (var i = 0; i < strokeProbes.length; i++) {
+        runProbe(strokeProbes[i][0], strokeProbes[i][1], false);
+      }
+      for (var j = 0; j < interiorProbes.length; j++) {
+        runProbe(interiorProbes[j][0], interiorProbes[j][1], true);
+      }
+    } catch (e) {
+      // ignore hit-test errors
+    } finally {
+      dom.canvas.style.pointerEvents = prevPE;
+    }
+
+    var strokeSpan = finalizeSpanCandidate(strokeHits, bbox, colBounds, textCollected);
+    var combinedHits = interiorHits.length ? interiorHits.concat(strokeHits) : strokeHits;
+    var enclosureSpan = interiorHits.length
+      ? (finalizeSpanCandidate(interiorHits, bbox, colBounds, textCollected) ||
+         finalizeSpanCandidate(combinedHits, bbox, colBounds, textCollected))
+      : strokeSpan;
+
+    return {
+      strokeSpan: strokeSpan,
+      enclosureSpan: enclosureSpan,
+      firstHit: firstHit
     };
   }
 
@@ -1411,60 +2087,188 @@
       pagePoints[i + 1] = ny;
     }
 
+    var bboxW = Math.max(1, maxX - minX);
+    var bboxH = Math.max(1, maxY - minY);
     var cx = (minX + maxX) * 0.5;
     var cy = (minY + maxY) * 0.5;
+    var bbox = { minX: minX, minY: minY, maxX: maxX, maxY: maxY, width: bboxW, height: bboxH };
 
-    // 2. Semantic Anchor (caret first, then nearest visible block)
-    var midIdx = Math.floor(simplifiedPts.length / 4) * 2;
-    var probePoints = [
-      [cx, cy],
-      [simplifiedPts[0], simplifiedPts[1]],
-      [simplifiedPts[midIdx] || cx, simplifiedPts[midIdx + 1] || cy],
-      [clamp(cx, vpRect.left + 12, vpRect.right - 12), clamp(cy, vpRect.top + 12, vpRect.bottom - 12)]
-    ];
+    // 2. Column-aware & span-aware classification
+    var startX = simplifiedPts[0];
+    var startY = simplifiedPts[1];
+    var endX = simplifiedPts[simplifiedPts.length - 2];
+    var endY = simplifiedPts[simplifiedPts.length - 1];
+    var colBounds = getColumnBoundsAtX(metrics, cx);
+    var startColBounds = getColumnBoundsAtX(metrics, startX);
+    var staysInOneColumn = (metrics.pageMode === 'scroll' || !metrics.isDual)
+      ? true
+      : (minX >= colBounds.left - 36 && maxX <= colBounds.right + 36);
 
-    var caretHit = null;
-    for (var p = 0; p < probePoints.length; p++) {
-      caretHit = hitTestCaretInContent(probePoints[p][0], probePoints[p][1]);
-      if (caretHit) break;
-    }
+    var blocks = state.contentEl ? state.contentEl.querySelectorAll(BLOCK_SELECTOR) : [];
+    var textCollected = collectTextNodes(state.contentEl);
+    var extracted = staysInOneColumn
+      ? extractCoveredTextSpan(simplifiedPts, bbox, colBounds, metrics, blocks, textCollected)
+      : { strokeSpan: null, enclosureSpan: null, firstHit: null };
 
-    var charOffset = -1;
-    var caretRect = null;
-    if (caretHit) {
-      charOffset = domPointToOffset(state.contentEl, caretHit.node, caretHit.offset);
-      caretRect = getRangeRectForNodeOffset(caretHit.node, caretHit.offset);
-    }
-
-    var nearestBlock = findNearestBlock(cx, cy);
-    var blockIndex = nearestBlock ? nearestBlock.index : -1;
-
-    var ax, ay, originKind;
-    if (caretRect && charOffset >= 0) {
-      ax = caretRect.left;
-      ay = caretRect.top;
-      originKind = 'caret';
-    } else if (nearestBlock && nearestBlock.rect) {
-      ax = nearestBlock.rect.left;
-      ay = nearestBlock.rect.top;
-      originKind = 'block';
-    } else {
-      ax = vpRect.left;
-      ay = metrics.pageMode === 'scroll' ? contentRect.top : vpRect.top;
-      originKind = 'viewport';
-    }
-
-    var anchorPoints = new Array(simplifiedPts.length);
-    for (var k = 0; k < simplifiedPts.length; k += 2) {
-      anchorPoints[k] = round1(simplifiedPts[k] - ax);
-      anchorPoints[k + 1] = round1(simplifiedPts[k + 1] - ay);
-    }
-
-    var excerpt = buildExcerpt(ctx.chapterPlainText, charOffset, nearestBlock && nearestBlock.element);
-    var now = new Date().toISOString();
+    var strokeSpan = extracted.strokeSpan;
+    var enclosureSpan = extracted.enclosureSpan;
     var tool = state.tool === 'highlighter' ? 'highlighter' : 'pen';
     var chosenColor = state.color === 'custom' ? state.customColor : state.color;
 
+    var startEndDist = Math.sqrt((endX - startX) * (endX - startX) + (endY - startY) * (endY - startY));
+    var pathLen = computePolylineLength(simplifiedPts);
+    var lineH = metrics.lineHeightPx;
+
+    // Detect enclosure geometry before underline so wide ovals around phrases never misclassify as underlines
+    var isEnclosureCandidate = false;
+    if (tool === 'pen' && staysInOneColumn && enclosureSpan && enclosureSpan.sameBlock &&
+        enclosureSpan.spanStart >= 0 && enclosureSpan.spanEnd > enclosureSpan.spanStart &&
+        enclosureSpan.spanRect && bboxW >= 18 && bboxH >= 14 && bboxH <= lineH * 3.5) {
+      var esr = enclosureSpan.spanRect;
+      var coversTextDims = esr.width >= bboxW * 0.42 && esr.height >= bboxH * 0.25;
+      var roughlyClosed = startEndDist <= Math.max(48, bboxW * 0.45);
+      var wrapsAround = (minX <= esr.left + esr.width * 0.25 && maxX >= esr.right - esr.width * 0.25) &&
+                        (minY <= esr.top + esr.height * 0.35 && maxY >= esr.bottom - esr.height * 0.35) &&
+                        pathLen >= bboxW * 1.55;
+      if (coversTextDims && (roughlyClosed || wrapsAround)) {
+        isEnclosureCandidate = true;
+      }
+    }
+
+    var isHighlightCandidate = (
+      tool === 'highlighter' && staysInOneColumn && strokeSpan && strokeSpan.sameBlock &&
+      strokeSpan.spanStart >= 0 && strokeSpan.spanEnd > strokeSpan.spanStart &&
+      strokeSpan.spanRect && bboxH <= lineH * 3.5
+    );
+
+    var isUnderlineCandidate = false;
+    if (tool === 'pen' && !isEnclosureCandidate && staysInOneColumn && strokeSpan && strokeSpan.sameBlock &&
+        strokeSpan.spanStart >= 0 && (strokeSpan.spanEnd - strokeSpan.spanStart) >= 2 &&
+        strokeSpan.spanRect && bboxW >= 24 && bboxH <= Math.max(lineH * 1.15, 28) &&
+        (bboxW / Math.max(1, bboxH)) >= 2.3 && startEndDist > Math.max(24, bboxW * 0.42)) {
+      var usr = strokeSpan.spanRect;
+      var relYCheck = (cy - usr.top) / Math.max(1, usr.height);
+      if (relYCheck >= -0.45 && relYCheck <= 1.65) {
+        isUnderlineCandidate = true;
+      }
+    }
+
+    var anchor;
+    var anchorPoints = new Array(simplifiedPts.length);
+    var plainTextSrc = ctx.chapterPlainText || textCollected.fullText || '';
+
+    if (isHighlightCandidate) {
+      var hsr = strokeSpan.spanRect;
+      for (var hi = 0; hi < simplifiedPts.length; hi += 2) {
+        anchorPoints[hi] = round1(simplifiedPts[hi] - hsr.left);
+        anchorPoints[hi + 1] = round1(simplifiedPts[hi + 1] - hsr.top);
+      }
+      anchor = {
+        kind: 'highlight',
+        spanStart: strokeSpan.spanStart,
+        spanEnd: strokeSpan.spanEnd,
+        spanBlockIndex: strokeSpan.spanBlockIndex,
+        spanRect: [round1(hsr.left), round1(hsr.top), round1(hsr.width), round1(hsr.height)],
+        rawBbox: [round1(bboxW), round1(bboxH)],
+        blockIndex: strokeSpan.spanBlockIndex,
+        charOffset: strokeSpan.spanStart,
+        excerpt: buildExcerpt(plainTextSrc, strokeSpan.spanStart, blocks[strokeSpan.spanBlockIndex]),
+        originKind: 'span',
+        fontSize: metrics.fontSize,
+        colWidth: round1(colBounds.width)
+      };
+    } else if (isUnderlineCandidate) {
+      var usr2 = strokeSpan.spanRect;
+      var relY = round3(clamp((cy - usr2.top) / Math.max(1, usr2.height), -0.25, 1.35));
+      var waveAmp = round1(Math.min(4, bboxH * 0.22));
+      for (var ui = 0; ui < simplifiedPts.length; ui += 2) {
+        anchorPoints[ui] = round1(simplifiedPts[ui] - usr2.left);
+        anchorPoints[ui + 1] = round1(simplifiedPts[ui + 1] - usr2.top);
+      }
+      anchor = {
+        kind: 'underline',
+        spanStart: strokeSpan.spanStart,
+        spanEnd: strokeSpan.spanEnd,
+        spanBlockIndex: strokeSpan.spanBlockIndex,
+        spanRect: [round1(usr2.left), round1(usr2.top), round1(usr2.width), round1(usr2.height)],
+        rawBbox: [round1(bboxW), round1(bboxH)],
+        relY: relY,
+        waveAmp: waveAmp,
+        blockIndex: strokeSpan.spanBlockIndex,
+        charOffset: strokeSpan.spanStart,
+        excerpt: buildExcerpt(plainTextSrc, strokeSpan.spanStart, blocks[strokeSpan.spanBlockIndex]),
+        originKind: 'span',
+        fontSize: metrics.fontSize,
+        colWidth: round1(colBounds.width)
+      };
+    } else if (isEnclosureCandidate) {
+      var esr2 = enclosureSpan.spanRect;
+      var normSpanPoints = new Array(simplifiedPts.length);
+      for (var ei = 0; ei < simplifiedPts.length; ei += 2) {
+        anchorPoints[ei] = round1(simplifiedPts[ei] - esr2.left);
+        anchorPoints[ei + 1] = round1(simplifiedPts[ei + 1] - esr2.top);
+        normSpanPoints[ei] = round3((simplifiedPts[ei] - esr2.left) / Math.max(1, esr2.width));
+        normSpanPoints[ei + 1] = round3((simplifiedPts[ei + 1] - esr2.top) / Math.max(1, esr2.height));
+      }
+      var padPx = [
+        round1(Math.max(0, esr2.left - minX)),
+        round1(Math.max(0, esr2.top - minY)),
+        round1(Math.max(0, maxX - esr2.right)),
+        round1(Math.max(0, maxY - esr2.bottom))
+      ];
+      anchor = {
+        kind: 'enclosure',
+        spanStart: enclosureSpan.spanStart,
+        spanEnd: enclosureSpan.spanEnd,
+        spanBlockIndex: enclosureSpan.spanBlockIndex,
+        spanRect: [round1(esr2.left), round1(esr2.top), round1(esr2.width), round1(esr2.height)],
+        normSpanPoints: normSpanPoints,
+        padPx: padPx,
+        blockIndex: enclosureSpan.spanBlockIndex,
+        charOffset: enclosureSpan.spanStart,
+        excerpt: buildExcerpt(plainTextSrc, enclosureSpan.spanStart, blocks[enclosureSpan.spanBlockIndex]),
+        originKind: 'span',
+        fontSize: metrics.fontSize,
+        colWidth: round1(colBounds.width)
+      };
+    } else {
+      // 'freehand': handwritten notes, margin doodles, tall sketches, cross-column arrows
+      var nearestBlock = findNearestBlockInColumn(cx, cy, metrics, startColBounds, blocks);
+      var bIndex = nearestBlock ? nearestBlock.index : -1;
+      var bRect = nearestBlock ? nearestBlock.rect : null;
+      var blockEdge = (bRect && minY >= bRect.bottom - 6) ? 'bottom' : 'top';
+      var baseEdgeY = bRect
+        ? (blockEdge === 'bottom' ? bRect.bottom : bRect.top)
+        : (metrics.pageMode === 'scroll' ? contentRect.top : vpRect.top);
+      var relColX = round4((minX - startColBounds.left) / Math.max(1, startColBounds.width));
+      var relBlockY = round1(minY - baseEdgeY);
+
+      // Anchor points relative to stroke's own top-left (minX, minY) for clean uniform scaling
+      for (var fi = 0; fi < simplifiedPts.length; fi += 2) {
+        anchorPoints[fi] = round1(simplifiedPts[fi] - minX);
+        anchorPoints[fi + 1] = round1(simplifiedPts[fi + 1] - minY);
+      }
+
+      var fhCharOffset = (extracted.firstHit && typeof extracted.firstHit.globalOffset === 'number')
+        ? extracted.firstHit.globalOffset
+        : -1;
+      anchor = {
+        kind: 'freehand',
+        blockIndex: bIndex,
+        blockEdge: blockEdge,
+        relColX: relColX,
+        relBlockY: relBlockY,
+        rawBboxW: round1(bboxW),
+        rawBboxH: round1(bboxH),
+        charOffset: fhCharOffset,
+        excerpt: buildExcerpt(plainTextSrc, fhCharOffset, nearestBlock && nearestBlock.element),
+        originKind: 'freehand',
+        fontSize: metrics.fontSize,
+        colWidth: round1(startColBounds.width)
+      };
+    }
+
+    var now = new Date().toISOString();
     return {
       id: makeId('sk'),
       bookId: state.bookId || ctx.bookId || '',
@@ -1486,14 +2290,7 @@
         vpH: metrics.vpH
       },
       pagePoints: pagePoints,
-      anchor: {
-        blockIndex: blockIndex,
-        charOffset: charOffset,
-        excerpt: excerpt,
-        originKind: originKind,
-        fontSize: metrics.fontSize,
-        colWidth: metrics.colWidth
-      },
+      anchor: anchor,
       anchorPoints: anchorPoints,
       createdAt: now,
       updatedAt: now
@@ -1512,35 +2309,80 @@
     return true;
   }
 
-  function findTextNodeAtOffset(textNodes, charOffset) {
-    if (!textNodes || !textNodes.length || charOffset < 0) return null;
-    var lo = 0;
-    var hi = textNodes.length - 1;
-    while (lo <= hi) {
-      var mid = (lo + hi) >> 1;
-      var entry = textNodes[mid];
-      if (charOffset < entry.start) {
-        hi = mid - 1;
-      } else if (charOffset >= entry.end) {
-        lo = mid + 1;
-      } else {
-        return { node: entry.node, offset: charOffset - entry.start };
-      }
+  function resolveSpanVisibleRects(spanStart, spanEnd, cur, frameCache, onlyVisible) {
+    if (typeof spanStart !== 'number' || typeof spanEnd !== 'number' || spanStart < 0 || spanEnd <= spanStart) {
+      return [];
     }
-    var last = textNodes[textNodes.length - 1];
-    if (last && charOffset >= last.end) {
-      return { node: last.node, offset: Math.max(0, last.length - 1) };
+    if (!frameCache.textCollected) {
+      frameCache.textCollected = collectTextNodes(state.contentEl);
     }
-    return null;
+    var rawRects = getSpanRawClientRects(spanStart, spanEnd, frameCache.textCollected, frameCache.paginatedTransitionDeltaX || 0);
+    if (!rawRects.length) return [];
+
+    var filtered = rawRects;
+    if (onlyVisible !== false) {
+      var vpRect = cur.vpRect;
+      filtered = rawRects.filter(function (r) {
+        return r.right > vpRect.left - 8 && r.left < vpRect.right + 8 &&
+               r.bottom > vpRect.top - 8 && r.top < vpRect.bottom + 8;
+      });
+    }
+    return mergeSameLineRects(filtered, cur);
   }
 
-  function resolveLiveAnchor(sketch, frameCache) {
+  function resolveLiveAnchor(sketch, frameCache, cur, opts) {
     var anchor = sketch && sketch.anchor;
     if (!anchor) return null;
 
     var txDeltaX = frameCache.paginatedTransitionDeltaX || 0;
+    var onlyVisible = Boolean(opts && opts.onlyVisible);
 
-    // 1. Caret charOffset anchor
+    // 1. Span range anchor (for span-based sketches when focusing/jumping)
+    if (typeof anchor.spanStart === 'number' && typeof anchor.spanEnd === 'number' &&
+        anchor.spanStart >= 0 && anchor.spanEnd > anchor.spanStart) {
+      var spanRects = cur ? resolveSpanVisibleRects(anchor.spanStart, anchor.spanEnd, cur, frameCache, onlyVisible) : [];
+      if (spanRects.length) {
+        var firstR = spanRects[0];
+        var blockEl = null;
+        if (typeof anchor.spanBlockIndex === 'number' && anchor.spanBlockIndex >= 0) {
+          if (!frameCache.blocks) {
+            frameCache.blocks = state.contentEl ? state.contentEl.querySelectorAll(BLOCK_SELECTOR) : [];
+          }
+          blockEl = frameCache.blocks[anchor.spanBlockIndex] || null;
+        }
+        return {
+          ax: firstR.left,
+          ay: firstR.top,
+          rect: firstR,
+          element: blockEl,
+          usedCaret: true
+        };
+      }
+    }
+
+    // 2. Block fragment anchor (for freehand sketches or block fallback)
+    if (anchor.kind === 'freehand' && typeof anchor.blockIndex === 'number' && anchor.blockIndex >= 0) {
+      if (!frameCache.blocks) {
+        frameCache.blocks = state.contentEl ? state.contentEl.querySelectorAll(BLOCK_SELECTOR) : [];
+      }
+      var fhEl = frameCache.blocks[anchor.blockIndex];
+      if (fhEl) {
+        var fhRect = cur
+          ? getBlockColumnRect(fhEl, null, null, cur, txDeltaX, { onlyVisible: onlyVisible, preferEdge: anchor.blockEdge || 'top' })
+          : fhEl.getBoundingClientRect();
+        if (fhRect && (fhRect.width > 0 || fhRect.height > 0)) {
+          return {
+            ax: fhRect.left,
+            ay: anchor.blockEdge === 'bottom' ? fhRect.bottom : fhRect.top,
+            rect: fhRect,
+            element: fhEl,
+            usedCaret: false
+          };
+        }
+      }
+    }
+
+    // 3. Caret charOffset anchor
     if (typeof anchor.charOffset === 'number' && anchor.charOffset >= 0) {
       if (!frameCache.textCollected) {
         frameCache.textCollected = collectTextNodes(state.contentEl);
@@ -1549,44 +2391,43 @@
       if (located) {
         var r = getRangeRectForNodeOffset(located.node, located.offset);
         if (r && (r.width > 0 || r.height > 0)) {
-          return {
-            ax: r.left + txDeltaX,
-            ay: r.top,
-            rect: {
-              left: r.left + txDeltaX,
-              right: r.right + txDeltaX,
-              top: r.top,
-              bottom: r.bottom,
-              width: r.width,
-              height: r.height
-            },
-            element: located.node.parentElement,
-            usedCaret: true
+          var rect = {
+            left: r.left + txDeltaX,
+            right: r.right + txDeltaX,
+            top: r.top,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height
           };
+          if (!onlyVisible || !cur || cur.pageMode !== 'paginated' ||
+              (rect.right >= cur.vpRect.left - 24 && rect.left <= cur.vpRect.right + 24)) {
+            return {
+              ax: rect.left,
+              ay: rect.top,
+              rect: rect,
+              element: located.node.parentElement,
+              usedCaret: true
+            };
+          }
         }
       }
     }
 
-    // 2. Fallback to deterministic blockIndex
+    // 4. Fallback to deterministic blockIndex using column-aware fragment rect
     if (typeof anchor.blockIndex === 'number' && anchor.blockIndex >= 0) {
       if (!frameCache.blocks) {
         frameCache.blocks = state.contentEl ? state.contentEl.querySelectorAll(BLOCK_SELECTOR) : [];
       }
       var el = frameCache.blocks[anchor.blockIndex];
       if (el) {
-        var br = el.getBoundingClientRect();
+        var br = cur
+          ? getBlockColumnRect(el, null, null, cur, txDeltaX, { onlyVisible: onlyVisible, preferEdge: anchor.blockEdge || 'top' })
+          : el.getBoundingClientRect();
         if (br && (br.width > 0 || br.height > 0)) {
           return {
-            ax: br.left + txDeltaX,
+            ax: br.left,
             ay: br.top,
-            rect: {
-              left: br.left + txDeltaX,
-              right: br.right + txDeltaX,
-              top: br.top,
-              bottom: br.bottom,
-              width: br.width,
-              height: br.height
-            },
+            rect: br,
             element: el,
             usedCaret: false
           };
@@ -1669,14 +2510,20 @@
     ctx.restore();
   }
 
-  function drawHighlighterStroke(mainCtx, cm, pts, colorHex, width, alpha, darkTheme) {
-    // Render single stroke onto clean offscreen canvas at full opacity, then
-    // blit at target alpha so self-overlaps stay crisp and never turn muddy.
+  function drawHighlighterStroke(mainCtx, cm, ptsOrSegments, colorHex, width, alpha, darkTheme) {
+    // Support both a single flat point array and multiSegments (array of flat arrays).
+    // Render onto clean offscreen canvas at full opacity, then blit once at target alpha
+    // so wrapped multi-line highlights & self-overlaps stay crisp and never turn muddy.
+    var segments = (Array.isArray(ptsOrSegments) && Array.isArray(ptsOrSegments[0]))
+      ? ptsOrSegments
+      : [ptsOrSegments];
     var offCtx = ensureOffscreenHlCanvas(cm.targetW, cm.targetH);
     if (!offCtx) {
       mainCtx.save();
       mainCtx.globalCompositeOperation = darkTheme ? 'source-over' : 'multiply';
-      strokeSmooth(mainCtx, pts, colorHex, width, alpha);
+      for (var s = 0; s < segments.length; s++) {
+        strokeSmooth(mainCtx, segments[s], colorHex, width, alpha);
+      }
       mainCtx.restore();
       return;
     }
@@ -1684,7 +2531,9 @@
     offCtx.setTransform(1, 0, 0, 1, 0, 0);
     offCtx.clearRect(0, 0, cm.targetW, cm.targetH);
     offCtx.setTransform(cm.dpr, 0, 0, cm.dpr, 0, 0);
-    strokeSmooth(offCtx, pts, colorHex, width, 1);
+    for (var i = 0; i < segments.length; i++) {
+      strokeSmooth(offCtx, segments[i], colorHex, width, 1);
+    }
 
     mainCtx.save();
     mainCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1694,8 +2543,9 @@
     mainCtx.restore();
   }
 
-  function drawPulseHalo(ctx, pts, colorHex, width, wave) {
-    if (!pts || pts.length < 2 || wave <= 0.01) return;
+  function drawPulseHalo(ctx, ptsOrSegments, colorHex, width, wave) {
+    if (!ptsOrSegments || !ptsOrSegments.length || wave <= 0.01) return;
+    var segments = Array.isArray(ptsOrSegments[0]) ? ptsOrSegments : [ptsOrSegments];
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 0.52 * wave;
@@ -1707,15 +2557,33 @@
     ctx.shadowColor = colorHex;
     ctx.shadowBlur = 14;
 
-    var kind = traceSmoothPath(ctx, pts);
-    if (kind === 'dot') {
-      ctx.beginPath();
-      ctx.arc(pts[0], pts[1], Math.max(8, width * 0.5 + 8), 0, Math.PI * 2);
-      ctx.fill();
-    } else if (kind === 'path') {
-      ctx.stroke();
+    for (var s = 0; s < segments.length; s++) {
+      var pts = segments[s];
+      if (!pts || pts.length < 2) continue;
+      var kind = traceSmoothPath(ctx, pts);
+      if (kind === 'dot') {
+        ctx.beginPath();
+        ctx.arc(pts[0], pts[1], Math.max(8, width * 0.5 + 8), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'path') {
+        ctx.stroke();
+      }
     }
     ctx.restore();
+  }
+
+  function computeMultiSegmentsBbox(segments) {
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (var s = 0; s < segments.length; s++) {
+      var pts = segments[s];
+      for (var i = 0; i < pts.length; i += 2) {
+        if (pts[i] < minX) minX = pts[i];
+        if (pts[i + 1] < minY) minY = pts[i + 1];
+        if (pts[i] > maxX) maxX = pts[i];
+        if (pts[i + 1] > maxY) maxY = pts[i + 1];
+      }
+    }
+    return { minX: minX, minY: minY, maxX: maxX, maxY: maxY };
   }
 
   function projectSketchToCanvas(sketch, cur, canvasRect, frameCache) {
@@ -1724,7 +2592,7 @@
     var canvasW = canvasRect.width;
     var canvasH = canvasRect.height;
 
-    // 1. Exact-layout fast path
+    // 1. Exact-layout fast path (100% pixel-exact on same device/layout)
     if (Array.isArray(sketch.pagePoints) && sketch.pagePoints.length >= 2 && isExactLayoutMatch(sketch.layout, cur)) {
       if (cur.pageMode === 'paginated' && Number(sketch.layout.pageIndex) !== cur.pageIndex) {
         return null;
@@ -1748,7 +2616,6 @@
         if (y > maxY) maxY = y;
       }
 
-      // Skip off-viewport strokes in scroll mode
       if (maxX < -40 || minX > canvasW + 40 || maxY < -40 || minY > canvasH + 40) {
         return null;
       }
@@ -1761,28 +2628,283 @@
       };
     }
 
-    // 2. Reflow fallback path via semantic caret/block anchor
+    // 2. Span-Aware + Column-Aware Reflow Re-Projection
+    var anchor = sketch && sketch.anchor;
+    if (!anchor) return null;
+
+    var baseWidth = Number(sketch.width) || (sketch.tool === 'highlighter' ? 18 : 2.8);
+    var anchorFontSize = Math.max(10, Number(anchor.fontSize) || cur.fontSize);
+    var fontScale = clamp(cur.fontSize / anchorFontSize, 0.78, 1.32);
+    var kind = anchor.kind || '';
+
+    // 2a. Reflow kind === 'highlight' -> multi-line highlight locked to exact words
+    if (kind === 'highlight' && typeof anchor.spanStart === 'number' && anchor.spanEnd > anchor.spanStart) {
+      var hRects = resolveSpanVisibleRects(anchor.spanStart, anchor.spanEnd, cur, frameCache, true);
+      if (!hRects.length) return null;
+
+      var hlWidth = Math.max(10, Math.min(cur.fontSize * 1.18, baseWidth * fontScale));
+      var hlSegments = [];
+      for (var h = 0; h < hRects.length; h++) {
+        var hr = hRects[h];
+        var hy = (hr.top + hr.height * 0.52) - canvasRect.top;
+        var hx1 = (hr.left - 1) - canvasRect.left;
+        var hx2 = (hr.right + 1) - canvasRect.left;
+        hlSegments.push([hx1, hy, hx2, hy]);
+      }
+      var hBbox = computeMultiSegmentsBbox(hlSegments);
+      if (hBbox.maxX < -40 || hBbox.minX > canvasW + 40 || hBbox.maxY < -40 || hBbox.minY > canvasH + 40) {
+        return null;
+      }
+      return {
+        sketch: sketch,
+        canvasPts: hlSegments[0],
+        multiSegments: hlSegments,
+        width: hlWidth,
+        bbox: hBbox
+      };
+    }
+
+    // 2b. Reflow kind === 'underline' -> multi-line pen underline/strikethrough on exact words
+    if (kind === 'underline' && typeof anchor.spanStart === 'number' && anchor.spanEnd > anchor.spanStart) {
+      var uRects = resolveSpanVisibleRects(anchor.spanStart, anchor.spanEnd, cur, frameCache, true);
+      if (!uRects.length) return null;
+
+      var relY = typeof anchor.relY === 'number' ? clamp(anchor.relY, -0.25, 1.35) : 0.95;
+      var waveAmp = Number(anchor.waveAmp) || 0;
+      var uWidth = Math.max(1, baseWidth * fontScale);
+      var uSegments = [];
+
+      for (var u = 0; u < uRects.length; u++) {
+        var ur = uRects[u];
+        var uy = (ur.top + ur.height * relY) - canvasRect.top;
+        var ux1 = ur.left - canvasRect.left;
+        var ux2 = ur.right - canvasRect.left;
+        var segW = ux2 - ux1;
+        if (waveAmp > 1.2 && segW >= 16) {
+          var amp = clamp(waveAmp * fontScale, 1.2, 3.6);
+          var steps = Math.max(4, Math.min(48, Math.round(segW / 7)));
+          var wavePts = [];
+          for (var wi = 0; wi <= steps; wi++) {
+            var wx = ux1 + (segW * wi) / steps;
+            var wy = uy + Math.sin(wi * Math.PI * 0.5) * amp;
+            wavePts.push(wx, wy);
+          }
+          uSegments.push(wavePts);
+        } else {
+          uSegments.push([ux1, uy, ux2, uy]);
+        }
+      }
+      var uBbox = computeMultiSegmentsBbox(uSegments);
+      if (uBbox.maxX < -40 || uBbox.minX > canvasW + 40 || uBbox.maxY < -40 || uBbox.minY > canvasH + 40) {
+        return null;
+      }
+      return {
+        sketch: sketch,
+        canvasPts: uSegments[0],
+        multiSegments: uSegments,
+        width: uWidth,
+        bbox: uBbox
+      };
+    }
+
+    // 2c. Reflow kind === 'enclosure' -> hand-drawn circle remapped tightly onto wrapped span
+    if (kind === 'enclosure' && typeof anchor.spanStart === 'number' && anchor.spanEnd > anchor.spanStart &&
+        Array.isArray(anchor.normSpanPoints) && anchor.normSpanPoints.length >= 2) {
+      var eRects = resolveSpanVisibleRects(anchor.spanStart, anchor.spanEnd, cur, frameCache, true);
+      if (!eRects.length) return null;
+
+      // In dual-page mode, keep enclosure inside the dominant column fragment so it never stretches across the spine
+      if (cur.pageMode === 'paginated' && cur.isDual && eRects.length > 1) {
+        var byCol = [[], []];
+        var wCol = [0, 0];
+        for (var ec = 0; ec < eRects.length; ec++) {
+          var ci = getColumnBoundsAtX(cur, (eRects[ec].left + eRects[ec].right) * 0.5).colIndex;
+          byCol[ci].push(eRects[ec]);
+          wCol[ci] += eRects[ec].width;
+        }
+        eRects = wCol[0] >= wCol[1] ? byCol[0] : byCol[1];
+        if (!eRects.length) return null;
+      }
+
+      var eUnion = unionRects(eRects);
+      if (!eUnion) return null;
+      var eCol = getColumnBoundsAtX(cur, (eUnion.left + eUnion.right) * 0.5);
+      var uL = clamp(eUnion.left, eCol.left, eCol.right);
+      var uR = clamp(eUnion.right, uL + 8, eCol.right);
+      var uT = eUnion.top;
+      var uB = eUnion.bottom;
+      var uW = Math.max(8, uR - uL);
+      var uH = Math.max(cur.fontSize, uB - uT);
+
+      var origSpanW = (Array.isArray(anchor.spanRect) && anchor.spanRect[2] > 1) ? anchor.spanRect[2] : uW;
+      var origSpanH = (Array.isArray(anchor.spanRect) && anchor.spanRect[3] > 1) ? anchor.spanRect[3] : uH;
+      var maxOverX = Math.min(24, eCol.width * 0.08);
+      var maxOverY = Math.min(20, cur.lineHeightPx * 0.72);
+
+      var nsp = anchor.normSpanPoints;
+      var ePts = new Array(nsp.length);
+      var eMinX = Infinity, eMinY = Infinity, eMaxX = -Infinity, eMaxY = -Infinity;
+
+      for (var ei = 0; ei < nsp.length; ei += 2) {
+        var enx = nsp[ei];
+        var eny = nsp[ei + 1];
+        var ex, ey;
+        if (enx < 0) {
+          ex = uL + Math.max(-maxOverX, enx * origSpanW * fontScale);
+        } else if (enx > 1) {
+          ex = uR + Math.min(maxOverX, (enx - 1) * origSpanW * fontScale);
+        } else {
+          ex = uL + enx * uW;
+        }
+        if (eny < 0) {
+          ey = uT + Math.max(-maxOverY, eny * origSpanH * fontScale);
+        } else if (eny > 1) {
+          ey = uB + Math.min(maxOverY, (eny - 1) * origSpanH * fontScale);
+        } else {
+          ey = uT + eny * uH;
+        }
+
+        ex = clamp(ex, eCol.left - 8, eCol.right + 8) - canvasRect.left;
+        ey = ey - canvasRect.top;
+        ePts[ei] = ex;
+        ePts[ei + 1] = ey;
+        if (ex < eMinX) eMinX = ex;
+        if (ey < eMinY) eMinY = ey;
+        if (ex > eMaxX) eMaxX = ex;
+        if (ey > eMaxY) eMaxY = ey;
+      }
+
+      if (eMaxX < -40 || eMinX > canvasW + 40 || eMaxY < -40 || eMinY > canvasH + 40) {
+        return null;
+      }
+      var eScaleW = clamp(Math.min(uW / Math.max(1, origSpanW), fontScale), 0.65, 1.32);
+      return {
+        sketch: sketch,
+        canvasPts: ePts,
+        width: Math.max(1, baseWidth * eScaleW),
+        bbox: { minX: eMinX, minY: eMinY, maxX: eMaxX, maxY: eMaxY }
+      };
+    }
+
+    // 2d. Reflow kind === 'freehand' -> column-aware uniform scale anchored to block edge
+    if (kind === 'freehand' && Array.isArray(sketch.anchorPoints) && sketch.anchorPoints.length >= 2) {
+      var fhRect = null;
+      if (typeof anchor.blockIndex === 'number' && anchor.blockIndex >= 0) {
+        if (!frameCache.blocks) {
+          frameCache.blocks = state.contentEl ? state.contentEl.querySelectorAll(BLOCK_SELECTOR) : [];
+        }
+        var fhEl = frameCache.blocks[anchor.blockIndex];
+        if (fhEl) {
+          fhRect = getBlockColumnRect(fhEl, null, null, cur, frameCache.paginatedTransitionDeltaX || 0, {
+            onlyVisible: cur.pageMode === 'paginated',
+            preferEdge: anchor.blockEdge || 'top'
+          });
+        }
+      }
+      if (!fhRect) {
+        var fhLive = resolveLiveAnchor(sketch, frameCache, cur, { onlyVisible: cur.pageMode === 'paginated' });
+        if (!fhLive || !fhLive.rect) return null;
+        fhRect = fhLive.rect;
+      }
+      if (cur.pageMode === 'paginated' && (fhRect.right < vpRect.left - 24 || fhRect.left > vpRect.right + 24)) {
+        return null;
+      }
+
+      var curCol = getColumnBoundsAtX(cur, fhRect.left + fhRect.width * 0.5);
+      var colScale = curCol.width / Math.max(100, Number(anchor.colWidth) || curCol.width);
+      var rawW = Math.max(1, Number(anchor.rawBboxW) || 1);
+      var rawH = Math.max(1, Number(anchor.rawBboxH) || 1);
+      var visVpH = cur.pageMode === 'scroll'
+        ? Math.max(240, state.stageEl ? state.stageEl.clientHeight : cur.vpH)
+        : Math.max(120, cur.vpH);
+      var fitScaleX = (curCol.width - 12) / rawW;
+      var fitScaleY = (visVpH - 24) / rawH;
+      var fhScale = clamp(Math.min(Math.max(colScale, fontScale * 0.72), fitScaleX, fitScaleY), 0.28, 1.35);
+
+      var scaledW = rawW * fhScale;
+      var targetMinX = curCol.left + (Number(anchor.relColX) || 0) * curCol.width;
+      var minAllowedX = curCol.left - 6;
+      var maxAllowedX = Math.max(minAllowedX, curCol.right + 6 - scaledW);
+      targetMinX = clamp(targetMinX, minAllowedX, maxAllowedX);
+
+      var baseEdgeY = anchor.blockEdge === 'bottom' ? fhRect.bottom : fhRect.top;
+      var targetMinY = baseEdgeY + (Number(anchor.relBlockY) || 0) * fhScale;
+
+      var fap = sketch.anchorPoints;
+      var fPts = new Array(fap.length);
+      var fMinX = Infinity, fMinY = Infinity, fMaxX = -Infinity, fMaxY = -Infinity;
+      var fOrigX = targetMinX - canvasRect.left;
+      var fOrigY = targetMinY - canvasRect.top;
+
+      for (var fi = 0; fi < fap.length; fi += 2) {
+        var fx = fOrigX + fap[fi] * fhScale;
+        var fy = fOrigY + fap[fi + 1] * fhScale;
+        fPts[fi] = fx;
+        fPts[fi + 1] = fy;
+        if (fx < fMinX) fMinX = fx;
+        if (fy < fMinY) fMinY = fy;
+        if (fx > fMaxX) fMaxX = fx;
+        if (fy > fMaxY) fMaxY = fy;
+      }
+
+      if (fMaxX < -40 || fMinX > canvasW + 40 || fMaxY < -40 || fMinY > canvasH + 40) {
+        return null;
+      }
+      return {
+        sketch: sketch,
+        canvasPts: fPts,
+        width: Math.max(0.8, baseWidth * fhScale),
+        bbox: { minX: fMinX, minY: fMinY, maxX: fMaxX, maxY: fMaxY }
+      };
+    }
+
+    // 2e. Legacy already-saved sketches (no anchor.kind): column-aware uniform scale & safe horizontal clamp
     if (!Array.isArray(sketch.anchorPoints) || sketch.anchorPoints.length < 2) {
       return null;
     }
 
-    var live = resolveLiveAnchor(sketch, frameCache);
+    var live = resolveLiveAnchor(sketch, frameCache, cur, { onlyVisible: cur.pageMode === 'paginated' });
     if (!live) return null;
 
-    // In paginated mode, ensure anchored text/block lives in the visible page's columns
     if (cur.pageMode === 'paginated') {
-      if (live.ax < vpRect.left - 18 || live.ax > vpRect.right + 18) {
+      if (live.ax < vpRect.left - 24 || live.ax > vpRect.right + 24) {
         return null;
       }
     }
 
-    var anchorFontSize = (sketch.anchor && Number(sketch.anchor.fontSize)) || cur.fontSize;
-    var scale = clamp(cur.fontSize / Math.max(10, anchorFontSize), 0.78, 1.32);
-
     var ap = sketch.anchorPoints;
+    var apMinX = Infinity, apMinY = Infinity, apMaxX = -Infinity, apMaxY = -Infinity;
+    for (var a = 0; a < ap.length; a += 2) {
+      if (ap[a] < apMinX) apMinX = ap[a];
+      if (ap[a + 1] < apMinY) apMinY = ap[a + 1];
+      if (ap[a] > apMaxX) apMaxX = ap[a];
+      if (ap[a + 1] > apMaxY) apMaxY = ap[a + 1];
+    }
+
+    var legCol = getColumnBoundsAtX(cur, live.ax);
+    var legColScale = legCol.width / Math.max(100, Number(anchor.colWidth) || legCol.width);
+    var legRawW = Math.max(1, apMaxX - apMinX);
+    var legRawH = Math.max(1, apMaxY - apMinY);
+    var legVisVpH = cur.pageMode === 'scroll'
+      ? Math.max(240, state.stageEl ? state.stageEl.clientHeight : cur.vpH)
+      : Math.max(120, cur.vpH);
+    var legFitX = (legCol.width - 12) / legRawW;
+    var legFitY = (legVisVpH - 24) / legRawH;
+    var scale = clamp(Math.min(Math.max(legColScale, fontScale * 0.72), legFitX, legFitY), 0.28, 1.32);
+
+    var projMinX = live.ax + apMinX * scale;
+    var projMaxX = live.ax + apMaxX * scale;
+    var shiftX = 0;
+    if (projMaxX > legCol.right + 6) {
+      shiftX = (legCol.right + 6) - projMaxX;
+    }
+    if (projMinX + shiftX < legCol.left - 6) {
+      shiftX = (legCol.left - 6) - projMinX;
+    }
+
     var pts = new Array(ap.length);
     var rMinX = Infinity, rMinY = Infinity, rMaxX = -Infinity, rMaxY = -Infinity;
-    var origX = live.ax - canvasRect.left;
+    var origX = live.ax + shiftX - canvasRect.left;
     var origY = live.ay - canvasRect.top;
 
     for (var j = 0; j < ap.length; j += 2) {
@@ -1800,11 +2922,10 @@
       return null;
     }
 
-    var baseWidth = Number(sketch.width) || (sketch.tool === 'highlighter' ? 18 : 2.8);
     return {
       sketch: sketch,
       canvasPts: pts,
-      width: baseWidth * scale,
+      width: Math.max(0.8, baseWidth * scale),
       bbox: { minX: rMinX, minY: rMinY, maxX: rMaxX, maxY: rMaxY }
     };
   }
@@ -1897,10 +3018,11 @@
       var hItem = hlQueue[h];
       var hColor = resolveStrokeColor(hItem.sketch.color, themeId);
       var hAlpha = Number(hItem.sketch.alpha) || state.highlighterAlpha || 0.34;
+      var hGeom = hItem.multiSegments || hItem.canvasPts;
       if (pulseId && hItem.sketch.id === pulseId) {
-        drawPulseHalo(ctx2d, hItem.canvasPts, hColor, hItem.width, pulseWave);
+        drawPulseHalo(ctx2d, hGeom, hColor, hItem.width, pulseWave);
       }
-      drawHighlighterStroke(ctx2d, cm, hItem.canvasPts, hColor, hItem.width, hAlpha, dark);
+      drawHighlighterStroke(ctx2d, cm, hGeom, hColor, hItem.width, hAlpha, dark);
     }
 
     // Pass 2: Pen strokes (crisp on top)
@@ -1908,10 +3030,13 @@
     for (var p = 0; p < penQueue.length; p++) {
       var pItem = penQueue[p];
       var pColor = resolveStrokeColor(pItem.sketch.color, themeId);
+      var pSegs = pItem.multiSegments || [pItem.canvasPts];
       if (pulseId && pItem.sketch.id === pulseId) {
-        drawPulseHalo(ctx2d, pItem.canvasPts, pColor, pItem.width, pulseWave);
+        drawPulseHalo(ctx2d, pSegs, pColor, pItem.width, pulseWave);
       }
-      strokeSmooth(ctx2d, pItem.canvasPts, pColor, pItem.width, 1);
+      for (var ps = 0; ps < pSegs.length; ps++) {
+        strokeSmooth(ctx2d, pSegs[ps], pColor, pItem.width, 1);
+      }
     }
 
     // Pass 3: Live in-progress stroke
@@ -1985,25 +3110,29 @@
         continue;
       }
 
-      var pts = item.canvasPts;
+      var segList = item.multiSegments || [item.canvasPts];
       var hit = false;
-      if (pts.length === 2) {
-        var dSq = prevPt
-          ? pointToSegmentDistSq(pts[0], pts[1], prevPt.x, prevPt.y, cx, cy)
-          : ((pts[0] - cx) * (pts[0] - cx) + (pts[1] - cy) * (pts[1] - cy));
-        hit = dSq <= hitRSq;
-      } else {
-        for (var j = 0; j < pts.length - 2; j += 2) {
-          var x1 = pts[j], y1 = pts[j + 1];
-          var x2 = pts[j + 2], y2 = pts[j + 3];
-          if (prevPt) {
-            if (segmentsIntersectOrClose(prevPt.x, prevPt.y, cx, cy, x1, y1, x2, y2, hitRSq)) {
+      for (var s = 0; s < segList.length && !hit; s++) {
+        var pts = segList[s];
+        if (!pts || pts.length < 2) continue;
+        if (pts.length === 2) {
+          var dSq = prevPt
+            ? pointToSegmentDistSq(pts[0], pts[1], prevPt.x, prevPt.y, cx, cy)
+            : ((pts[0] - cx) * (pts[0] - cx) + (pts[1] - cy) * (pts[1] - cy));
+          hit = dSq <= hitRSq;
+        } else {
+          for (var j = 0; j < pts.length - 2; j += 2) {
+            var x1 = pts[j], y1 = pts[j + 1];
+            var x2 = pts[j + 2], y2 = pts[j + 3];
+            if (prevPt) {
+              if (segmentsIntersectOrClose(prevPt.x, prevPt.y, cx, cy, x1, y1, x2, y2, hitRSq)) {
+                hit = true;
+                break;
+              }
+            } else if (pointToSegmentDistSq(cx, cy, x1, y1, x2, y2) <= hitRSq) {
               hit = true;
               break;
             }
-          } else if (pointToSegmentDistSq(cx, cy, x1, y1, x2, y2) <= hitRSq) {
-            hit = true;
-            break;
           }
         }
       }
@@ -2016,6 +3145,9 @@
 
     if (removedNow.length) {
       state.sketches = state.sketches.filter(function (sk) { return sk && !removedIds[sk.id]; });
+      state.renderedStrokes = state.renderedStrokes.filter(function (item) {
+        return item && item.sketch && !removedIds[item.sketch.id];
+      });
       for (var k = 0; k < removedNow.length; k++) {
         state.erasedInGesture.push(removedNow[k]);
       }
@@ -2059,6 +3191,7 @@
     // Ignore non-primary mouse buttons
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
+    clearBrowserSelection();
     e.preventDefault();
     e.stopPropagation();
     pingActivity();
@@ -2477,7 +3610,9 @@
     var changed = state.drawMode !== next;
     state.drawMode = next;
 
-    if (!next) {
+    if (next) {
+      clearBrowserSelection();
+    } else {
       cancelActiveStroke();
       state.activePointers.clear();
       state.twoFinger.active = false;
@@ -2598,7 +3733,7 @@
     // 2. Semantic live anchor resolution (reflow fallback)
     if (!target.found) {
       var frameCache = { textCollected: null, blocks: null, paginatedTransitionDeltaX: 0 };
-      var live = resolveLiveAnchor(sketch, frameCache);
+      var live = resolveLiveAnchor(sketch, frameCache, cur, { onlyVisible: false });
       if (live) {
         target.found = true;
         if (cur.pageMode === 'paginated') {
@@ -2751,6 +3886,10 @@
 
   function isTextEntryTarget(el) {
     if (!el) return false;
+    if (el.nodeType === Node.TEXT_NODE) {
+      el = el.parentElement;
+      if (!el) return false;
+    }
     if (el.isContentEditable) return true;
     var tag = el.tagName;
     if (tag === 'TEXTAREA') return true;

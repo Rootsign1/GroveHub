@@ -8,7 +8,7 @@
 
 1. 先读 [README.md](README.md)（三合一产品概览、目录映射、本地运行、统一云同步与隐私分层说明）。
 2. 再读 [work/design/design_plan.md](work/design/design_plan.md)（森间统一外壳协议、森屿 / 燃林 / 栖页模块设计、ACSM METs 热量模型、双模实时种树与统一云同步架构及安全边界）。
-3. 核对 [results/verification_summary.md](results/verification_summary.md)（如已生成）、[HANDOFF.md](HANDOFF.md)、最新工作日志（如 [work/notes/worklog_2026-12-27.md](work/notes/worklog_2026-12-27.md) 与 [work/notes/worklog_2026-12-26.md](work/notes/worklog_2026-12-26.md)）与当前仓库状态（`git status -sb`）。
+3. 核对 [results/verification_summary.md](results/verification_summary.md)（如已生成）、[HANDOFF.md](HANDOFF.md)、最新工作日志（如 [work/notes/worklog_2026-12-28.md](work/notes/worklog_2026-12-28.md)、[work/notes/worklog_2026-12-27.md](work/notes/worklog_2026-12-27.md) 与 [work/notes/worklog_2026-12-26.md](work/notes/worklog_2026-12-26.md)）与当前仓库状态（`git status -sb`）。
 
 ## 关键架构与维护红线
 
@@ -23,7 +23,7 @@
 2. **根目录入口与 Service Worker 缓存维护红线**：
    - `index.html`、`manifest.json`、`sw.js` 必须保留在项目根目录，保证 GitHub Pages 访问及 Service Worker 全站作用域生效。
    - **统一缓存归口**：仅由根目录 `src/js/hub-app.js` 注册 `./sw.js`；三个子应用（含栖页独立打开时）统一跳过各自子应用 Service Worker 注册，避免作用域冲突与独立访问 404。
-   - **`sw.js` `ASSETS` 同步红线**：任何涉及根目录静态资源（`src/css/hub.css`、`src/js/hub-*.js`、`assets/icons/*`）或 `apps/groveday/`、`apps/grovefit/`、`apps/groveread/` 内运行时 HTML / CSS / JS / 图标文件的新增、重命名、删除或路径变更，**必须同步更新** `sw.js` 的 `ASSETS` 静态清单（且严禁把 `*.md`、`work/`、`results/`、`src/scripts/`、`BOOK/` 写入 `ASSETS`），并递增 `sw.js` 的 `CACHE_NAME` 版本号（当前为 `grovehub-cache-v4`，共 58 条静态项，下次修改递增为 `grovehub-cache-v5`）。
+   - **`sw.js` `ASSETS` 同步红线**：任何涉及根目录静态资源（`src/css/hub.css`、`src/js/hub-*.js`、`assets/icons/*`）或 `apps/groveday/`、`apps/grovefit/`、`apps/groveread/` 内运行时 HTML / CSS / JS / 图标文件的新增、重命名、删除或路径变更，**必须同步更新** `sw.js` 的 `ASSETS` 静态清单（且严禁把 `*.md`、`work/`、`results/`、`src/scripts/`、`BOOK/` 写入 `ASSETS`），并递增 `sw.js` 的 `CACHE_NAME` 版本号（当前为 `grovehub-cache-v5`，共 58 条静态项，下次修改递增为 `grovehub-cache-v6`）。
    - `sw.js` 仅缓存同源 `GET` 静态资源（HTML/导航采用 3000ms 超时网络优先 + 离线回退，静态子资源 `.js/.css/.svg/.png/.json` 采用当前缓存 Stale-While-Revalidate），`activate` 时清理全部非当前 `CACHE_NAME` 的旧缓存（含历史 `groveread-cache-*` / `groveday-cache-*`），**严禁拦截或缓存跨源请求（尤其是 `https://api.github.com` 与 `https://gist.githubusercontent.com`）**。
 
 3. **最高优先级隐私与安全红线**：
@@ -42,7 +42,8 @@
      - 全局或容器级事件监听调用 `.contains(e.target)` 前必须先校验 `e.target instanceof Node`；
      - 段首缩进容器内的 `inline-block` 伪元素必须显式声明 `text-indent: 0`；
      - 顶栏/底栏胶囊与标签一律设置 `white-space: nowrap; flex-shrink: 0`，全面适配 `env(safe-area-inset-*)`，杜绝移动端横向溢出与嵌套双重安全区留白；
-     - 全局快捷键（如 `Ctrl/Cmd+Z`）区分文本输入控件与 `range`/`color` 等工具控件，避免调节滑块/色盘后撤销失效；390px 窄屏内联 2 步确认按钮须控制展开宽度并豁免同容器内 `pointerdown` 过早复位，防止按钮裁剪与相邻点击偏移。
+     - 全局快捷键（如 `Ctrl/Cmd+Z`）区分文本输入控件与 `range`/`color` 等工具控件，避免调节滑块/色盘后撤销失效；390px 窄屏内联 2 步确认按钮须控制展开宽度并豁免同容器内 `pointerdown` 过早复位，防止按钮裁剪与相邻点击偏移；
+     - iOS Safari 画布涂画须在画布上绑定非被动（`passive: false`）`touchstart`/`touchmove` `preventDefault()` 配合 `-webkit-touch-callout: none` 与 `selectstart`/`contextmenu` 拦截（且不阻断浮动笔盒交互），跨设备重排锚定须结合语义选区 `Range.getClientRects()`、列宽等比缩放与软换行邻字校验。
 
 5. **改后必验证**：
    - 任何源码或静态清单改动后，执行 `node --check` 校验修改的 JS 文件，验证 `sw.js` `ASSETS` 与磁盘运行时文件 100% 匹配，校验 `manifest.json` 合法性及隐私脱敏扫描，并通过 `src/scripts/start-local.ps1 -Port 8766 -NoBrowser` 启动本地静态服务，确认桌面端、iPad 横屏与手机端均无控制台报错、无 404 且双模联动与离线缓存正常。

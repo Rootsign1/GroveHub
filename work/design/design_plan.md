@@ -14,7 +14,7 @@
      3. **栖页（GroveRead，`apps/groveread/`）**：森系纸书感多格式离线电子书阅读器。
 2. **零构建、零依赖、全相对路径纯前端 PWA**：
    * 原生 HTML5 + CSS3 + 模块化 Vanilla JS，零 Node/npm、零打包器、零外部 CDN；全部资源引用均为相对路径，既可通过 Windows 内置 PowerShell/.NET 脚本双击运行，也可零构建部署到任意 GitHub Pages 仓库或子路径。
-   * 由根目录单一 Service Worker（`sw.js`，`grovehub-cache-v4`，共 58 条静态项，HTML 3s 超时网络优先 + 静态子资源 SWR）统一管理全站同源静态资源离线缓存，三个子应用均跳过重复注册。
+   * 由根目录单一 Service Worker（`sw.js`，`grovehub-cache-v5`，共 58 条静态项，HTML 3s 超时网络优先 + 静态子资源 SWR）统一管理全站同源静态资源离线缓存，三个子应用均跳过重复注册。
 3. **纯净零示例数据与温和正向哲学**：
    * 首次打开呈现纯净空林 / 空记录 / 空书架（燃林仅内置 86 个标准健身动作参考库，零虚假打卡或训练日志），无广告、无在线盗版搜书、无惩罚机制。
 4. **双模实时森屿种树与严格手动确认**：
@@ -35,7 +35,7 @@
 | `src/js/hub-bus.js` | `window.GroveHub` 同源总线：模块注册（`registerApp` / `ensureAppReady`）、标签切换与沉浸模式（`switchTab` / `setImmersive`）、实时森屿种树桥接（`previewGroveDayEntry` / `syncToGroveDay`）、统一云同步配置分发与串行多模块同步（`getSharedSyncConfig` / `saveSharedSyncConfig` / `syncAllModules` / `disconnectAllSync`）、今日总览聚合（`notifySummaryChanged` / `refreshAllSummaries` / `getTodayOverview`） |
 | `src/js/hub-app.js` | 外壳主控制器：懒挂载 + 空闲预加载保活 `iframe`、今日总览渲染、统一云同步中心交互、栖页私有书库快捷跳转、种树脉动反馈与根 `./sw.js` 注册 |
 | `manifest.json` | 统一 PWA 应用清单（`name: "森间 · 森屿 × 燃林 × 栖页"`、`short_name: "森间"`、`start_url: "./index.html"`、`scope: "./"`、`background_color/theme_color: "#f5f1e7"`） |
-| `sw.js` | 全站唯一 Service Worker（`grovehub-cache-v4`）：预缓存根目录与三个子应用的全部 58 条运行时静态资源（含栖页 `reader-draw.css` / `reader-draw.js`），HTML/导航采用 3000ms 超时网络优先 + 离线回退，静态子资源（`.js/.css/.svg/.png/.json`）采用当前缓存 Stale-While-Revalidate，`activate` 清理所有旧版缓存，严格放行非 GET 与跨源请求（如 `https://api.github.com`） |
+| `sw.js` | 全站唯一 Service Worker（`grovehub-cache-v5`）：预缓存根目录与三个子应用的全部 58 条运行时静态资源（含栖页 `reader-draw.css` / `reader-draw.js`），HTML/导航采用 3000ms 超时网络优先 + 离线回退，静态子资源（`.js/.css/.svg/.png/.json`）采用当前缓存 Stale-While-Revalidate，`activate` 清理所有旧版缓存，严格放行非 GET 与跨源请求（如 `https://api.github.com`） |
 | `assets/icons/` | 统一品牌图标：`icon.svg`、`apple-touch-icon.png`（180×180）、`icon-512.png`（512×512，`any maskable`），融合森屿绿冠、燃林暖枫与栖页银杏/摊开纸书 |
 | `src/scripts/start-local.{ps1,bat}` | Windows 零依赖 PowerShell/.NET 静态服务（默认端口 `8766`，回退 `8789`，含完整 UTF-8 MIME 映射、目录 `index.html` 解析与严格 `403` 路径穿越拦截） |
 
@@ -97,11 +97,14 @@
   * 在 `#reader-view` 上叠加单视口 HiDPI `<canvas id="r-draw-canvas">`（`DPR` 上限锁至 `2`，兼顾 Retina 锐度与 iOS Safari 显存安全）；退出涂画时 `pointer-events: none` 零干扰正文，开启涂画后进入 `.reader-draw-active`（平滑隐藏阅读底栏，保持顶栏清晰并屏蔽正文选区/点击翻页）。
   * 三种核心工具：**钢笔**（二次贝塞尔平滑连线，`1..12px`，预设 `1.8 / 3.2 / 6.0px` + 连续滑块）、**荧光笔**（`8..36px`，预设 `12 / 18 / 28px`，`alpha = 0.34`，浅色纸面采用离屏合成 + `mix-blend-mode: multiply` 防重叠发灰，暗色 `dusk`/`night` 切换 `normal`）、**整笔橡皮擦**（线段命中检测 `max(12, strokeWidth/2 + 8)px` 整笔移除并写入 `deletedSketches` 墓碑，支持撤销还原）。
   * **6 色森系色盘 + 自定义取色**：`ink`（森墨，浅色主题 `#2c3e32` ↔ `dusk`/`night` 自动切换暖象牙 `#e8e0d2`）、`cinnabar`（朱砂红）、`pine`（林绿）、`ginkgo`（银杏金）、`indigo`（青黛蓝）、`plum`（梅绯紫），辅以自定义取色器；抬笔后执行 Ramer-Douglas-Peucker 路径抽稀（`epsilon = 1.2px`）压缩云同步体积。
-  * **多端输入与 50 步撤销重做**：基于统一 Pointer Events，支持 Apple Pencil 激活时自动防掌误触、双指在分页模式下横滑翻页 / 滚动模式下纵拖卷动；内置 50 步 Undo/Redo 栈并与 IndexedDB 实时同步，支持 `Ctrl/Cmd+Z`、`Ctrl/Cmd+Shift+Z`/`Ctrl+Y`（聚焦粗细滑块或取色器时仍生效）与 `Escape` 退出。
+  * **多端输入、iOS 防蓝选与 50 步撤销重做**：基于统一 Pointer Events，支持 Apple Pencil 激活时自动防掌误触、双指在分页模式下横滑翻页 / 滚动模式下纵拖卷动；在 `reader-draw.css` 对画布与 `.reader-draw-active` 正文树强制 `-webkit-touch-callout: none` / `-webkit-user-select: none` / `user-select: none`，并在画布上单独挂载非被动（`{ passive: false }`）`touchstart`/`touchmove`/`gesturestart`/`gesturechange` 与 `selectstart`/`contextmenu`/`dragstart` 拦截配合 `clearBrowserSelection()`（不阻塞 `#r-draw-dock` 交互），彻底根除 iOS Safari 涂画时全页蓝选；内置 50 步 Undo/Redo 栈并与 IndexedDB 实时同步，支持 `Ctrl/Cmd+Z`、`Ctrl/Cmd+Shift+Z`/`Ctrl+Y`（聚焦粗细滑块或取色器时仍生效）与 `Escape` 退出。
   * **可折叠浮动笔盒（`#r-draw-dock`）与显隐胶囊（`#r-draw-hidden-pill`）**：支持一键收起至右下角不遮挡底部涂画区；清空按钮采用无弹窗 2 步内联确认（桌面 `确认清空?`、`≤520px` 窄屏切换紧凑 `确认?` 且豁免笔盒内 `pointerdown` 过早复位以杜绝裁剪与点击偏移）；隐藏笔迹时弹出轻量恢复胶囊。
-* **双层重排安全锚定（Reflow-Safe Anchoring）**：
+* **选区与列宽感知四模式跨端重排锚定（Span-Aware + Column-Aware Reflow Anchoring）**：
   * **像素精确快路径（`pagePoints`）**：同一分页/滚动模式、单双栏、字号、行高、页边距及视口尺寸（`±4px` 内）下，直接用归一化坐标 100% 像素级精准还原，且严格按 `layout.pageIndex` 隔离防串页。
-  * **语义重排回退路径（`anchor` + `anchorPoints`）**：当用户切换字号、单双栏、屏幕尺寸或分页 ↔ 滚动模式时，借助 `caretRangeFromPoint`/`caretPositionFromPoint` 记录的章节 `charOffset` 与确定性块级元素索引（`blockIndex`）重新定位当前段落原点，施加温和限幅缩放（`clamp(curFont / anchorFont, 0.78, 1.32)`）并按舞台视口裁剪，确保笔迹自动跟随对应段落并仅出现在目标页。
+  * **跨端四模式语义重排（桌面双栏 ↔ iPad ↔ 手机单栏 / 改字号 / 切滚动）**：落笔时按弧长加密采样覆盖字区（兼容软换行末字邻字校正）与列级片段矩形（`getBlockColumnRect` 避免双栏跨缝合框），智能分类为四种锚定模式：
+    1. `highlight`（荧光笔）与 `underline`（钢笔下划线/删除线）：基于实时 `Range(spanStart, spanEnd).getClientRects()` 拆分为多行 `multiSegments`（保留波浪线幅值），跨端折行仍精确锁定同一词句，支持整笔橡皮擦与跳转脉冲；
+    2. `enclosure`（圈选/闭环）：实时求解 `spanStart..spanEnd` 可见行并集并限幅于当前栏宽，等比映射 `normSpanPoints`（外溢边距按字号柔和限幅），折行后仍紧贴同一词句且绝不飞出窄屏；
+    3. `freehand`（空白处/段后手写批注，含 `blockEdge: 'top'|'bottom'`）与历史无 `kind` 旧笔迹：结合栏宽缩放比（`colScale`）、视口适配缩放（`fitScaleX`/`fitScaleY`）做等比缩放并水平钳制于 `[curCol.left - 6, curCol.right + 6]`，确保手写字群组不失真、不压正文且不溢出 390px 屏幕。
 * **管理、同步与导出闭环**：
   * 保持阅读抽屉顶栏 4 标签单行布局不变，在「划线笔记」内新增 `划线批注 | 手绘涂画` 双胶囊子切换，按章节汇总笔数与摘录，支持一键跨章跳转（并触发 1.5s 笔迹脉冲高亮）、显隐切换、删除本章与 2 步确认清空本书。
   * `GroveReadDB` 非破坏升级至 v2 新增 `sketches` 表（`by_bookId` 索引）；私有 Gist 同步保持 `schemaVersion: 1` 无缝向后兼容并按 `updatedAt` + `deletedSketches` 墓碑无冲突合并；全量 JSON 备份（`replace`/`merge`）与单书 Markdown 导出（追加 `## 手绘涂画` 分章摘要）完整覆盖。

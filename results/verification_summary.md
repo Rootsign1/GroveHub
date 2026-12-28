@@ -1,19 +1,43 @@
 # 森间（GroveHub）独立验收报告（Verification Summary）
 
 > **最新验收日期**：2026-12-28  
-> **验收范围**：三合一零构建跨端 PWA **「森间 · GroveHub」**（含 2026-12-28 移动端云同步竞态与 iframe 自愈热修复 `grovehub-cache-v4`，以及 2026-12-27 栖页 `GroveRead` 书页手绘涂画功能专项验收）  
-> **验收结论**：**100% 通过（最新热修复静态/PWA/隐私 15 / 15 通过，真实 Chrome `390×844` + `1280×800` 热修复回归 13 / 13 通过；此前栖页涂画三视口验收 76 / 76 通过；全程 0 控制台报错、0 未捕获异常、0 HTTP 404/5xx、0 横向溢出）**
+> **验收范围**：三合一零构建跨端 PWA **「森间 · GroveHub」**（含 2026-12-28 栖页跨端重排锚定与 iOS 防误选升级 `grovehub-cache-v5`、移动端云同步竞态与 iframe 自愈热修复 `grovehub-cache-v4`，以及 2026-12-27 栖页书页手绘涂画基线验收）  
+> **验收结论**：**100% 通过（最新 Round 4 静态/PWA/隐私 15 / 15 通过，真实 Chrome 桌面 `1280×800` → iPhone `390×844` 跨端同步重排与 iOS 防选区专项回归 23 / 23 通过，4 张对比截图目视核验通过；此前热修复 13 / 13、涂画三视口基线 76 / 76 全部通过；全程 0 控制台报错、0 未捕获异常、0 HTTP 404/5xx、0 横向溢出）**
 
 ---
 
-## 零、2026-12-28 移动端云同步竞态与 iframe 自愈热修复专项验收（`grovehub-cache-v4`）
+## 零、2026-12-28 栖页跨端重排锚定与 iOS 防蓝选专项验收（Round 4 · `grovehub-cache-v5`）
 
-### 0.1 静态、PWA v4 与隐私脱敏审计（15 / 15 PASS）
+### 0.1 静态、PWA v5 与隐私脱敏审计（15 / 15 PASS）
+* **JS 语法校验 (`node --check`)**：全仓 **38 / 38** 个 JS 文件零语法错误（含升级后的 `apps/groveread/src/js/reader-draw.js` 与 `sw.js`）。
+* **`sw.js` 缓存清单 (`ASSETS`)**：`CACHE_NAME === 'grovehub-cache-v5'`，**58 / 58** 条 `ASSETS` 与磁盘 57 个运行时文件 + `./` 双向 100% 匹配；跨源（`api.github.com`）与非 `GET` 跳过、HTML 3000ms 超时网络优先 + 静态 SWR 完好。
+* **CSS 工程护栏与隐私脱敏**：`reader-draw.css` 花括号配平（89/89），`:where(...)` 与 `white-space: nowrap; flex-shrink: 0` 完整；全仓排除 `.git/` 与 `BOOK/` 扫描 **72** 个文件，**0 条个人路径、0 真实 Token**。
+
+### 0.2 真实无头 Chrome 跨端同步重排与 iOS 防误选 E2E（23 / 23 PASS）
+在桌面端 `1280×800` 双栏绘制全部 4 类笔迹 + 注入 1 条历史遗留 480px 宽桌面笔迹，经 `exportSyncPayload()` → `importBackupPayload('merge')` 同步至全新 iPhone `390×844` 单栏实例并逐笔量测画布真实渲染像素边界与目标词句 `Range.getClientRects()`：
+1. **4 类笔迹精准分类与跨端重排（桌面 `1280×800` → iPhone `390×844`）**：
+   * **长句钢笔下划线 (`underline`)**：桌面端单行 27 字全行下划线同步至 390px iPhone 后，自动沿折行文字切分为 2 段（`multiSegments`），精准起止于完全相同的首尾汉字。
+   * **多词荧光笔 (`highlight`)**：桌面端单行 16 字银杏荧光同步至 390px iPhone 后，自动折行贴合 2 行相同短语。
+   * **短语与分句圈注 (`enclosure`)**：红笔圈注「惜墨如金」与青黛笔圈注长分句在 390px iPhone 上均紧贴包裹原词句且零飞出屏幕。
+   * **段下留白多笔手写 (`freehand` + `blockEdge: 'bottom'`)**：第 2 章短段落下方留白手写 3 笔「OK」在 390px iPhone 上等比缩放、紧密成组并完整保留于段落下方，零遮挡正文。
+   * **历史旧数据兼容**：未带 `anchor.kind` 的 480px 宽旧桌面笔迹按栏宽等比缩放并约束于 `390px` 视口内（`minX >= 0, maxX <= 390`），零出界；全部 5 条第 1 章笔迹均严格落在 `[0, 390]`。
+   * **重排多段橡皮擦**：在 390px iPhone 上划过折行后第 2 行下划线，一笔整条擦除并支持撤销恢复。
+2. **iOS Safari 防蓝选与触控护栏（`390×844`）**：
+   * 涂画态下 `.reader-draw-canvas`、`.reader-content` 及正文段落计算样式均为 `user-select: none`（配合 `-webkit-user-select: none !important; -webkit-touch-callout: none !important`）。
+   * 画布上派发可取消 `touchstart`、`touchmove`、`selectstart`、`contextmenu`、`dragstart` 均触发 `defaultPrevented === true` 且选区为空；浮动笔盒 `#r-draw-dock` 触控不被拦截，按钮与粗细滑块 100% 可交互；退出涂画后正常文字选中与划线弹窗完好恢复。
+3. **本轮发现并闭环修复的缺陷（1 项）**：
+   * **整行直线下划线跨端截断后半段**（`apps/groveread/src/js/reader-draw.js`）：RDP 简化后的 2–3 点直线因 `samplePolylineProbes` 早退跳过弧长插值，叠加软换行行尾 `caretRangeFromPoint` 吸附至下一行首字未被 `px < cr.left - 1` 回退修正 → 已改为 `totalLen > 12` 始终弧长均匀插值并在偏差 >2px 时 2D 距离比对前一字符/前一文本节点末字，复验 27 字下划线在 390px iPhone 精准折为 2 行，23 / 23 全通。
+
+---
+
+## 一、2026-12-28 移动端云同步竞态与 iframe 自愈热修复专项验收（Round 3 · `grovehub-cache-v4`）
+
+### 1.1 静态、PWA v4 与隐私脱敏审计（15 / 15 PASS）
 * **JS 语法校验 (`node --check`)**：全仓 **38 / 38** 个 JS 文件零语法错误（覆盖 13 处热修复改动文件：`sw.js`、`src/js/hub-{bus,app}.js`、三子应用 `sync-gist.js` & `storage.js`、`apps/groveread/src/js/{app,hub-bridge}.js`、`apps/groveday/src/js/hub-bridge.js`、`apps/grovefit/src/js/app.js`）。
 * **`sw.js` 缓存升级与策略审计**：`CACHE_NAME === 'grovehub-cache-v4'`，**58 / 58** 条 `ASSETS` 与磁盘 57 个运行时文件 + `./` 双向 100% 匹配；跨源请求（`api.github.com`）与非 `GET` 跳过护栏完整；HTML 导航升级为 3000ms 超时网络优先回退缓存，静态子资源升级为当前版本 Cache-First / SWR。
 * **全仓隐私脱敏扫描**：排除 `.git/` 与 `BOOK/` 扫描 **72** 个文件，**0 条个人本地绝对路径、0 真实 Token**。
 
-### 0.2 真实无头 Chrome CDP 回归验收（13 / 13 PASS）
+### 1.2 真实无头 Chrome CDP 回归验收（13 / 13 PASS）
 使用可控本地静态服务与 Chrome CDP `Fetch` 拦截模拟 GitHub Gist API + 真实 Web Crypto（AES-256-GCM），在 **iPhone `390×844`** 与 **Desktop `1280×800`** 验证：
 1. **并发启动同步竞态消除（iPhone `390×844`）**：在统一云同步中心点击「保存并一键同步全部模块」前，强制触发 `GroveRead.GistSync.syncNow('startup')` 使其处于 `isSyncing === true` 在途态，确认 `_inflightPromise` 顺利合流，**森屿、燃林、栖页 3 / 3 均稳定达到「已同步」**，零「栖页同步失败」、零超时，3 份私有 Gist（`public: false`）均写入对应 `*-e2ee-v1` 密文；`390×844` 同步中心弹窗无溢出，截图目视核验通过。
 2. **卡死 `grovefit` iframe 双向自愈（Desktop `1280×800`）**：
@@ -24,7 +48,7 @@
 
 ---
 
-## 一、2026-12-27 栖页（GroveRead）书页手绘涂画功能专项验收
+## 二、2026-12-27 栖页（GroveRead）书页手绘涂画功能专项验收（Round 2 · `grovehub-cache-v3`）
 
 ### 1.1 静态代码、PWA 缓存与隐私脱敏审计（15 / 15 PASS）
 

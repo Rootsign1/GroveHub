@@ -3,7 +3,7 @@
 一款**零成本、零构建、零广告、离线优先**的三合一森系个人跨端 PWA，在同一套温润纸墨森系界面下统一承载 **「森屿」习惯森林**、**「燃林」科学健身记录** 与 **「栖页」离线个人阅读器**，适配桌面宽屏、iPad 横屏与 iPhone 单手使用，并支持一次配置 GitHub 私有云同步与双模实时联动种树。
 
 * **在线访问地址（GitHub Pages）**：https://rootsign1.github.io/GroveHub/
-* **项目文档入口**：[AGENTS.md](AGENTS.md) · [HANDOFF.md](HANDOFF.md) · [完整设计与架构蓝图](work/design/design_plan.md) · [2026-12-27 工作日志](work/notes/worklog_2026-12-27.md) · [2026-12-26 工作日志](work/notes/worklog_2026-12-26.md) · [验证报告](results/verification_summary.md)
+* **项目文档入口**：[AGENTS.md](AGENTS.md) · [HANDOFF.md](HANDOFF.md) · [完整设计与架构蓝图](work/design/design_plan.md) · [2026-12-28 工作日志](work/notes/worklog_2026-12-28.md) · [2026-12-27 工作日志](work/notes/worklog_2026-12-27.md) · [2026-12-26 工作日志](work/notes/worklog_2026-12-26.md) · [验证报告](results/verification_summary.md)
 
 ---
 
@@ -25,7 +25,7 @@
 
 ### 3. 栖页（GroveRead）· 森系纸书感离线阅读器 (`apps/groveread/`)
 * **纯净极简书架与零依赖多格式解析**：无示例书与网络搜书干扰；纯原生 JS 实现 ZIP/RFC 1951 解压、EPUB 2/3（目录、封面压缩、插图、内链与严格 XSS 清洗）、TXT（自动检测 UTF-8 / UTF-16 / GB18030/GBK 中文编码与章节切分）与 Markdown 解析，基于文件 SHA-256 生成跨设备一致 `bookId`。
-* **纸书沉浸排版、自由手绘涂画与知识留存**：5 套护眼主题、4 种中文字体、仿真分页（宽屏 `≥900px` 支持双栏摊开纸书 + 中缝阴影）与流畅滚动切换；4 色森系荧光划线、批注、书签、全书检索与单书 Markdown 笔记导出（含手绘涂画分章汇总）。内置**书页手绘涂画笔记**（钢笔、荧光笔与整笔橡皮擦，6 色森系配色含明暗自适应森墨与自定义色盘、50 步撤销重做、Apple Pencil 防掌误触与双指翻页/滚动、双层重排锚定随字号与分页/滚动切换自动跟随、侧栏「划线笔记 → 手绘涂画」分章管理跳转，并随 E2EE 私有 Gist 跨端无冲突同步）。
+* **纸书沉浸排版、自由手绘涂画与知识留存**：5 套护眼主题、4 种中文字体、仿真分页（宽屏 `≥900px` 支持双栏摊开纸书 + 中缝阴影）与流畅滚动切换；4 色森系荧光划线、批注、书签、全书检索与单书 Markdown 笔记导出（含手绘涂画分章汇总）。内置**书页手绘涂画笔记**（钢笔、荧光笔与整笔橡皮擦，6 色森系配色含明暗自适应森墨与自定义色盘、50 步撤销重做、iOS Safari 防全页蓝选与 Apple Pencil 防掌误触、双指翻页/滚动、语义选区与列宽感知四模式跨端重排锚定——桌面双栏与手机单栏无缝贴合、侧栏「划线笔记 → 手绘涂画」分章管理跳转，并随 E2EE 私有 Gist 跨端无冲突同步）。
 * **温和 20 分钟活跃计时与实时种树**：仅在前台阅读且 2 分钟内活跃时计时（切后台或静置自动暂停）；达标后柔和提示，由用户手动确认后实时向森屿种下每日阅读**银杏树**（未满 20 分钟种下嫩芽）。
 
 ---
@@ -36,7 +36,7 @@
 
 | 相对路径 | 规范用途 | 说明 |
 |---|---|---|
-| `index.html`、`manifest.json`、`sw.js` | 根目录 PWA 入口 | 森间三合一外壳主页、PWA 清单与全站离线缓存 Service Worker（`grovehub-cache-v4`，58 条静态项，HTML 3 秒超时网络优先 + 静态资源 SWR） |
+| `index.html`、`manifest.json`、`sw.js` | 根目录 PWA 入口 | 森间三合一外壳主页、PWA 清单与全站离线缓存 Service Worker（`grovehub-cache-v5`，58 条静态项，HTML 3 秒超时网络优先 + 静态资源 SWR） |
 | `AGENTS.md`、`README.md`、`.gitignore` | 根目录工程规范 | 工作台接手红线、项目总览与隐私/电子书忽略规则 |
 | `src/css/hub.css`、`src/js/hub-bus.js`、`src/js/hub-app.js` | 外壳源码 | 森间自适应导航、同源总线 `window.GroveHub`、今日总览与统一云同步中心 |
 | `src/scripts/start-local.{ps1,bat}` | 本地运行脚本 | Windows 零依赖 PowerShell/.NET 本地静态服务器（默认端口 `8766`，回退 `8789`） |

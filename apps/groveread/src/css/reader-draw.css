@@ -33,9 +33,10 @@
   display: block;
   pointer-events: none;
   touch-action: auto;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Light paper themes: multiply blends translucent highlighters & ink
@@ -57,16 +58,25 @@
   pointer-events: auto;
   touch-action: none;
   cursor: crosshair;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .reader-draw-canvas.is-drawing.is-eraser {
   cursor: none;
 }
 
-/* Prevent accidental text selection beneath canvas while drawing */
-.reader-view.reader-draw-active .reader-content {
-  user-select: none;
-  -webkit-user-select: none;
+/* Prevent iOS Safari whole-page/canvas blue selection while drawing */
+.reader-view.reader-draw-active,
+.reader-view.reader-draw-active .reader-stage,
+.reader-view.reader-draw-active .reader-viewport,
+.reader-view.reader-draw-active .reader-content,
+.reader-view.reader-draw-active .reader-content * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
 }
 
 /* ---------- Subtle Floating Pill When Sketches Are Hidden ---------- */

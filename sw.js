@@ -1,4 +1,4 @@
-const CACHE_NAME = 'grovehub-cache-v4';
+const CACHE_NAME = 'grovehub-cache-v5';
 const NAV_TIMEOUT_MS = 3000;
 
 const ASSETS = [
