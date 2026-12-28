@@ -1,4 +1,4 @@
-const CACHE_NAME = 'grovehub-cache-v5';
+const CACHE_NAME = 'grovehub-cache-v6';
 const NAV_TIMEOUT_MS = 3000;
 
 const ASSETS = [
@@ -73,7 +73,18 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(ASSETS))
+      .then((cache) =>
+        Promise.all(
+          ASSETS.map((asset) =>
+            fetch(new Request(asset, { cache: 'reload' })).then((response) => {
+              if (!response || !response.ok) {
+                throw new Error('Precache failed for ' + asset + ' (HTTP ' + (response ? response.status : 0) + ')');
+              }
+              return cache.put(asset, response);
+            })
+          )
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });

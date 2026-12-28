@@ -12,7 +12,7 @@
     5. **双模严格手动确认种树**：燃林与栖页在森间内通过 `window.parent.GroveHub` 实现**离线可用实时种树**并即时刷新 2.5D 森林与今日总览（燃林幂等维护 `【燃林】` 摘要段落且无损保留森屿手写笔记）；独立访问子应用时无缝回退至协议级私有 Gist（`groveday-forest-sync.json` / `groveday-e2ee-v1`）手动预览写入，绝不后台静默改写。
     6. **统一云同步中心与全站唯一 PWA 缓存**：`grovehub_sync_config_v1` 仅存浏览器 `localStorage`，一次配置即可分发并串行同步 3 份独立 Secret Gist（`groveday-forest-sync.json`、`grovefit-workout-sync.json`、`groveread-library-sync.json`，支持可选 PBKDF2 120,000 + AES-256-GCM 端到端加密）；根目录唯一 `sw.js`（`grovehub-cache-v5`，HTML 3s 超时网络优先 + 静态子资源 SWR）统一缓存全站 **58** 条相对路径静态项并自动清理旧缓存，显式放行一切跨源请求（不拦截 `https://api.github.com`）。
 - **当前可编辑源、已验收交付物和验证证据的相对路径**：
-  - 根目录 PWA 与工作台入口：`index.html`、`manifest.json`、`sw.js`（`grovehub-cache-v5`，58 条静态项）、`.gitignore`、`AGENTS.md`、`README.md`、`HANDOFF.md`
+  - 根目录 PWA 与工作台入口：`index.html`、`manifest.json`、`sw.js`（`grovehub-cache-v6`，58 条静态项）、`.gitignore`、`AGENTS.md`、`README.md`、`HANDOFF.md`
   - 外壳样式与总线脚本：`src/css/hub.css`、`src/js/hub-bus.js`、`src/js/hub-app.js`
   - 统一品牌图标：`assets/icons/{icon.svg,apple-touch-icon.png,icon-512.png}`
   - Windows 零依赖本地启动脚本：`src/scripts/start-local.ps1`、`src/scripts/start-local.bat`
@@ -23,7 +23,7 @@
   - 独立验收报告：[results/verification_summary.md](results/verification_summary.md)
 - **仓库、分支与上线状态**：
   - 本地 Git 仓库位于项目根目录（`.git`，主分支 `main`）；远端 `origin` 为统一公开仓库 `https://github.com/Rootsign1/GroveHub.git`（GitHub Pages 线上地址：`https://rootsign1.github.io/GroveHub/`），原独立阅读器远端仓库 `https://github.com/Rootsign1/GroveRead.git` 保持原样未改动。
-  - **已上线版本与当前状态**：前序三合一基线（`f9549da` / `c28d88b`）、栖页手绘涂画初版（`85c1c9c`，`grovehub-cache-v3`）、iPhone 云同步热修复（`7fb7261`，`grovehub-cache-v4`）及 **2026-12-28 基于真机截图完成的 `v5` 体验升级（iOS Safari 画布防全页蓝选 + 选区/列宽感知四模式跨端重排锚定 + `sw.js` 升级 `grovehub-cache-v5`，Round 4 独立验收 38 / 38 全绿）** 均已获用户明确授权提交并推送上线 `origin/main`（GitHub Pages）。
+  - **已上线版本与当前状态**：前序基线（`f9549da` / `c28d88b`）、栖页手绘涂画（`85c1c9c` `v3`）、iPhone 云同步热修复（`7fb7261` `v4`）、iOS 防蓝选与四模式重排（`5b1b2e5` `v5`）及 **2026-12-28 追加的 `v6` 精准重排与强制无脏缓存升级（`sw.js` `install` `cache: 'reload'` 升至 `grovehub-cache-v6`、`hub-app.js` `updateViaCache: 'none'` + 自动刷新提示、同步中心 `· v6` 标识、`reader-draw.js` 跨页拆段 `strictEdge` 防串页与交错折行圈选逐行圆角折行框）** 均已获用户授权提交并推送上线 `origin/main`（GitHub Pages）。
   - **目录整合与后续管理约定**：原独立森屿目录已完整合并至 `apps/groveday/` 并清理归档；**后续所有新个人应用与子模块统一归置在本项目目录（`apps/<subapp>/`）集中管理**，保持统一森系外壳、单 Service Worker 与统一云同步基础设施。
 - **同步状态与本机独有材料**：
   - 目录内置 `.gitignore` 严格排除 `BOOK/`、`book/`、`books/`、`*.epub`、`*.pdf`、`*.mobi`、`*.azw3`、`*.txt`、`*.local.json`、`.env*`、`secrets/`，本机个人电子书（位于本地 `BOOK/` 目录）与个人同步凭据均保持未追踪状态，绝不进入代码仓库。

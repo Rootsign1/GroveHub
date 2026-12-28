@@ -669,16 +669,49 @@
     }
   }
 
-  // Root Service Worker Registration
+  // Root Service Worker Registration (with HTTP cache bypass + seamless one-shot update refresh)
   function registerRootServiceWorker() {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const protocol = window.location && window.location.protocol;
     if (protocol !== 'https:' && protocol !== 'http:') return;
 
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    const RELOAD_GUARD_KEY = 'grovehub_sw_reloaded_v6';
+    let lastUpdateCheck = 0;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;
+      try {
+        if (sessionStorage.getItem(RELOAD_GUARD_KEY) === '1') return;
+        sessionStorage.setItem(RELOAD_GUARD_KEY, '1');
+      } catch (_) {}
+      showToast('已更新至最新版 v6，正在自动刷新…', 'info');
+      setTimeout(() => {
+        window.location.reload();
+      }, 450);
+    });
+
     const doRegister = () => {
-      navigator.serviceWorker.register('./sw.js').catch((err) => {
-        console.warn('[GroveHub] Root Service Worker registration skipped:', err);
-      });
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          lastUpdateCheck = Date.now();
+          if (typeof reg.update === 'function') {
+            reg.update().catch(() => {});
+          }
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible') return;
+            const now = Date.now();
+            if (now - lastUpdateCheck < 60000) return;
+            lastUpdateCheck = now;
+            if (typeof reg.update === 'function') {
+              reg.update().catch(() => {});
+            }
+          });
+        })
+        .catch((err) => {
+          console.warn('[GroveHub] Root Service Worker registration skipped:', err);
+        });
     };
 
     if (document.readyState === 'complete') {

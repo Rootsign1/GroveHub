@@ -23,7 +23,7 @@
 2. **根目录入口与 Service Worker 缓存维护红线**：
    - `index.html`、`manifest.json`、`sw.js` 必须保留在项目根目录，保证 GitHub Pages 访问及 Service Worker 全站作用域生效。
    - **统一缓存归口**：仅由根目录 `src/js/hub-app.js` 注册 `./sw.js`；三个子应用（含栖页独立打开时）统一跳过各自子应用 Service Worker 注册，避免作用域冲突与独立访问 404。
-   - **`sw.js` `ASSETS` 同步红线**：任何涉及根目录静态资源（`src/css/hub.css`、`src/js/hub-*.js`、`assets/icons/*`）或 `apps/groveday/`、`apps/grovefit/`、`apps/groveread/` 内运行时 HTML / CSS / JS / 图标文件的新增、重命名、删除或路径变更，**必须同步更新** `sw.js` 的 `ASSETS` 静态清单（且严禁把 `*.md`、`work/`、`results/`、`src/scripts/`、`BOOK/` 写入 `ASSETS`），并递增 `sw.js` 的 `CACHE_NAME` 版本号（当前为 `grovehub-cache-v5`，共 58 条静态项，下次修改递增为 `grovehub-cache-v6`）。
+   - **`sw.js` `ASSETS` 同步红线**：任何涉及根目录静态资源（`src/css/hub.css`、`src/js/hub-*.js`、`assets/icons/*`）或 `apps/groveday/`、`apps/grovefit/`、`apps/groveread/` 内运行时 HTML / CSS / JS / 图标文件的新增、重命名、删除或路径变更，**必须同步更新** `sw.js` 的 `ASSETS` 静态清单（且严禁把 `*.md`、`work/`、`results/`、`src/scripts/`、`BOOK/` 写入 `ASSETS`），并递增 `sw.js` 的 `CACHE_NAME` 版本号（当前为 `grovehub-cache-v6`，共 58 条静态项，下次修改递增为 `grovehub-cache-v7`）。
    - `sw.js` 仅缓存同源 `GET` 静态资源（HTML/导航采用 3000ms 超时网络优先 + 离线回退，静态子资源 `.js/.css/.svg/.png/.json` 采用当前缓存 Stale-While-Revalidate），`activate` 时清理全部非当前 `CACHE_NAME` 的旧缓存（含历史 `groveread-cache-*` / `groveday-cache-*`），**严禁拦截或缓存跨源请求（尤其是 `https://api.github.com` 与 `https://gist.githubusercontent.com`）**。
 
 3. **最高优先级隐私与安全红线**：

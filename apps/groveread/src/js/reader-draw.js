@@ -1544,6 +1544,14 @@
       return bestCluster;
     }
 
+    if (opts && opts.strictEdge) {
+      var edgeCluster = preferEdge === 'bottom' ? clusters[clusters.length - 1] : clusters[0];
+      if (!onlyVisible) return edgeCluster;
+      return (edgeCluster.right >= vpRect.left - 24 && edgeCluster.left <= vpRect.right + 24)
+        ? edgeCluster
+        : null;
+    }
+
     var visible = clusters.filter(function (cl) {
       return cl.right >= vpRect.left - 24 && cl.left <= vpRect.right + 24;
     });
@@ -1941,7 +1949,7 @@
       }
       for (var yi = 0; yi < ySamples.length; yi++) {
         for (var xi = 0; xi < xSteps; xi++) {
-          var frac = xSteps === 1 ? 0.5 : (0.12 + 0.76 * (xi / (xSteps - 1)));
+          var frac = xSteps === 1 ? 0.5 : (0.06 + 0.88 * (xi / (xSteps - 1)));
           interiorProbes.push([bbox.minX + bbox.width * frac, ySamples[yi]]);
         }
       }
@@ -2236,7 +2244,10 @@
       var nearestBlock = findNearestBlockInColumn(cx, cy, metrics, startColBounds, blocks);
       var bIndex = nearestBlock ? nearestBlock.index : -1;
       var bRect = nearestBlock ? nearestBlock.rect : null;
-      var blockEdge = (bRect && minY >= bRect.bottom - 6) ? 'bottom' : 'top';
+      var closerToBottom = bRect ? ((cy - bRect.top) > (bRect.bottom - cy)) : false;
+      var blockEdge = (bRect && (minY >= bRect.bottom - lineH * 0.65 || cy >= bRect.bottom - lineH * 0.55 || closerToBottom))
+        ? 'bottom'
+        : 'top';
       var baseEdgeY = bRect
         ? (blockEdge === 'bottom' ? bRect.bottom : bRect.top)
         : (metrics.pageMode === 'scroll' ? contentRect.top : vpRect.top);
@@ -2586,6 +2597,61 @@
     return { minX: minX, minY: minY, maxX: maxX, maxY: maxY };
   }
 
+  function buildRoundedCapsulePolyline(x1, y1, x2, y2, rx, ry, openLeft, openRight) {
+    var w = Math.max(4, x2 - x1);
+    var h = Math.max(4, y2 - y1);
+    var rX = Math.min(rx, w * 0.35);
+    var rY = Math.min(ry, h * 0.48);
+    var pts = [];
+
+    if (!openLeft && !openRight) {
+      // Closed rounded pill contour around single wrapped line segment
+      pts.push(x1 + rX, y1);
+      pts.push(x2 - rX, y1);
+      pts.push(x2 - rX * 0.25, y1 + rY * 0.2);
+      pts.push(x2, y1 + rY);
+      pts.push(x2, y2 - rY);
+      pts.push(x2 - rX * 0.25, y2 - rY * 0.2);
+      pts.push(x2 - rX, y2);
+      pts.push(x1 + rX, y2);
+      pts.push(x1 + rX * 0.25, y2 - rY * 0.2);
+      pts.push(x1, y2 - rY);
+      pts.push(x1, y1 + rY);
+      pts.push(x1 + rX * 0.25, y1 + rY * 0.2);
+      pts.push(x1 + rX, y1);
+      return pts;
+    }
+
+    if (!openLeft && openRight) {
+      // Opening wrap segment: closed left cap, open right edge toward next line
+      pts.push(x2, y1);
+      pts.push(x1 + rX, y1);
+      pts.push(x1 + rX * 0.22, y1 + rY * 0.22);
+      pts.push(x1, y1 + rY);
+      pts.push(x1, y2 - rY);
+      pts.push(x1 + rX * 0.22, y2 - rY * 0.22);
+      pts.push(x1 + rX, y2);
+      pts.push(x2, y2);
+      return pts;
+    }
+
+    if (openLeft && !openRight) {
+      // Closing wrap segment: open left edge from previous line, closed right cap
+      pts.push(x1, y1);
+      pts.push(x2 - rX, y1);
+      pts.push(x2 - rX * 0.22, y1 + rY * 0.22);
+      pts.push(x2, y1 + rY);
+      pts.push(x2, y2 - rY);
+      pts.push(x2 - rX * 0.22, y2 - rY * 0.22);
+      pts.push(x2 - rX, y2);
+      pts.push(x1, y2);
+      return pts;
+    }
+
+    // Middle wrapped line: top & bottom rails (caller emits 2 segments)
+    return null;
+  }
+
   function projectSketchToCanvas(sketch, cur, canvasRect, frameCache) {
     var vpRect = cur.vpRect;
     var contentRect = cur.contentRect;
@@ -2713,17 +2779,42 @@
       var eRects = resolveSpanVisibleRects(anchor.spanStart, anchor.spanEnd, cur, frameCache, true);
       if (!eRects.length) return null;
 
-      // In dual-page mode, keep enclosure inside the dominant column fragment so it never stretches across the spine
-      if (cur.pageMode === 'paginated' && cur.isDual && eRects.length > 1) {
-        var byCol = [[], []];
-        var wCol = [0, 0];
-        for (var ec = 0; ec < eRects.length; ec++) {
-          var ci = getColumnBoundsAtX(cur, (eRects[ec].left + eRects[ec].right) * 0.5).colIndex;
-          byCol[ci].push(eRects[ec]);
-          wCol[ci] += eRects[ec].width;
+      // Multi-line wrapped enclosure (e.g. desktop 1-line circled sentence wrapped onto 2+ staggered lines on iPhone):
+      // draw clean per-line rounded bracket/capsule contours hugging ONLY the exact circled words on each line,
+      // never swallowing un-circled words on neighboring half-lines and never overflowing the column!
+      if (eRects.length >= 2) {
+        var wrapSegs = [];
+        var padX = clamp(cur.fontSize * 0.22, 3, 6);
+        var padY = clamp(cur.fontSize * 0.14, 2, 4.5);
+        for (var er = 0; er < eRects.length; er++) {
+          var lineR = eRects[er];
+          var lineCol = getColumnBoundsAtX(cur, (lineR.left + lineR.right) * 0.5);
+          var lx1 = clamp(lineR.left - padX, lineCol.left - 6, lineCol.right + 6) - canvasRect.left;
+          var lx2 = clamp(lineR.right + padX, lineCol.left - 6, lineCol.right + 6) - canvasRect.left;
+          var ly1 = (lineR.top - padY) - canvasRect.top;
+          var ly2 = (lineR.bottom + padY) - canvasRect.top;
+          if (lx2 - lx1 < 4) lx2 = lx1 + 4;
+          var openL = er > 0;
+          var openR = er < eRects.length - 1;
+          var capPoly = buildRoundedCapsulePolyline(lx1, ly1, lx2, ly2, 8, 9, openL, openR);
+          if (capPoly) {
+            wrapSegs.push(capPoly);
+          } else {
+            wrapSegs.push([lx1, ly1, lx2, ly1]);
+            wrapSegs.push([lx1, ly2, lx2, ly2]);
+          }
         }
-        eRects = wCol[0] >= wCol[1] ? byCol[0] : byCol[1];
-        if (!eRects.length) return null;
+        var wrapBbox = computeMultiSegmentsBbox(wrapSegs);
+        if (wrapBbox.maxX < -40 || wrapBbox.minX > canvasW + 40 || wrapBbox.maxY < -40 || wrapBbox.minY > canvasH + 40) {
+          return null;
+        }
+        return {
+          sketch: sketch,
+          canvasPts: wrapSegs[0],
+          multiSegments: wrapSegs,
+          width: Math.max(1.2, baseWidth * clamp(fontScale, 0.78, 1.25)),
+          bbox: wrapBbox
+        };
       }
 
       var eUnion = unionRects(eRects);
@@ -2797,11 +2888,15 @@
         if (fhEl) {
           fhRect = getBlockColumnRect(fhEl, null, null, cur, frameCache.paginatedTransitionDeltaX || 0, {
             onlyVisible: cur.pageMode === 'paginated',
-            preferEdge: anchor.blockEdge || 'top'
+            preferEdge: anchor.blockEdge || 'top',
+            strictEdge: true
           });
         }
       }
       if (!fhRect) {
+        if (typeof anchor.blockIndex === 'number' && anchor.blockIndex >= 0 && cur.pageMode === 'paginated') {
+          return null;
+        }
         var fhLive = resolveLiveAnchor(sketch, frameCache, cur, { onlyVisible: cur.pageMode === 'paginated' });
         if (!fhLive || !fhLive.rect) return null;
         fhRect = fhLive.rect;
