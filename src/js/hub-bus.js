@@ -93,6 +93,8 @@
   // Internal state
   const registeredApps = Object.create(null);
   const readyWaiters = Object.create(null);
+  const frameMountedAt = Object.create(null);
+  const frameTimedOut = Object.create(null);
   const summaries = Object.create(null);
   const listeners = new Map();
 
@@ -147,11 +149,21 @@
     frameMounter = typeof fn === 'function' ? fn : null;
   }
 
-  function mountAppFrame(appId) {
+  function mountAppFrame(appId, options) {
     if (!isValidAppId(appId)) return false;
+    const opts = options && typeof options === 'object' ? options : {};
+    const forceReload = Boolean(opts.forceReload);
+
+    if (forceReload || !frameMountedAt[appId]) {
+      frameMountedAt[appId] = Date.now();
+    }
+    if (forceReload) {
+      frameTimedOut[appId] = false;
+    }
+
     if (frameMounter) {
       try {
-        frameMounter(appId);
+        frameMounter(appId, opts);
         return true;
       } catch (err) {
         console.warn('[GroveHub] frameMounter error:', err);
@@ -159,10 +171,23 @@
     }
     if (typeof document !== 'undefined') {
       const iframe = document.getElementById(`frame-${appId}`);
-      if (iframe && !iframe.getAttribute('src')) {
+      if (iframe) {
         const targetSrc = iframe.getAttribute('data-src') || APP_META[appId].src;
-        iframe.setAttribute('src', targetSrc);
-        return true;
+        const curSrc = iframe.getAttribute('src');
+        if (forceReload && curSrc) {
+          iframe.removeAttribute('src');
+          try {
+            iframe.src = 'about:blank';
+          } catch (e) {}
+          setTimeout(() => {
+            if (targetSrc) iframe.setAttribute('src', targetSrc);
+          }, 20);
+          return true;
+        }
+        if (!curSrc && targetSrc) {
+          iframe.setAttribute('src', targetSrc);
+          return true;
+        }
       }
     }
     return false;
@@ -340,6 +365,7 @@
     delete readyWaiters[appId];
     list.forEach((waiter) => {
       clearTimeout(waiter.timer);
+      if (waiter.healTimer) clearTimeout(waiter.healTimer);
       waiter.resolve(api);
     });
   }
@@ -355,6 +381,7 @@
     }
 
     registeredApps[appId] = api;
+    frameTimedOut[appId] = false;
     resolveWaiters(appId, api);
 
     // Push current shared sync config if configured (ensures newly loaded modules stay aligned)
@@ -381,7 +408,7 @@
   }
 
   function ensureAppReady(appId, timeoutMs) {
-    const limit = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 8000;
+    const limit = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 12000;
     if (!isValidAppId(appId)) {
       return Promise.reject(new Error(`未知的森间模块：${String(appId)}`));
     }
@@ -389,7 +416,15 @@
       return Promise.resolve(registeredApps[appId]);
     }
 
-    mountAppFrame(appId);
+    const mountedAt = frameMountedAt[appId] || 0;
+    const isStaleMount = mountedAt > 0 && (Date.now() - mountedAt > 6000);
+    if (frameTimedOut[appId] || isStaleMount) {
+      mountAppFrame(appId, { forceReload: true });
+    } else {
+      mountAppFrame(appId);
+    }
+
+    const halfDelay = Math.max(1000, Math.floor(limit * 0.5));
 
     return new Promise((resolve, reject) => {
       if (!readyWaiters[appId]) {
@@ -398,15 +433,30 @@
       const waiter = {
         resolve,
         reject,
-        timer: setTimeout(() => {
-          const list = readyWaiters[appId];
-          if (Array.isArray(list)) {
-            const idx = list.indexOf(waiter);
-            if (idx !== -1) list.splice(idx, 1);
-          }
-          reject(new Error(`模块「${APP_META[appId].name}」加载超时，请稍后重试。`));
-        }, limit)
+        healTimer: null,
+        timer: null
       };
+      waiter.healTimer = setTimeout(() => {
+        if (!registeredApps[appId]) {
+          const lastMount = frameMountedAt[appId] || 0;
+          if (!lastMount || (Date.now() - lastMount >= halfDelay - 200)) {
+            console.warn(`[GroveHub] Module "${appId}" still loading after ${halfDelay}ms, forcing iframe reload.`);
+            mountAppFrame(appId, { forceReload: true });
+          }
+        }
+      }, halfDelay);
+      waiter.timer = setTimeout(() => {
+        if (waiter.healTimer) clearTimeout(waiter.healTimer);
+        const list = readyWaiters[appId];
+        if (Array.isArray(list)) {
+          const idx = list.indexOf(waiter);
+          if (idx !== -1) list.splice(idx, 1);
+        }
+        if (!registeredApps[appId]) {
+          frameTimedOut[appId] = true;
+        }
+        reject(new Error(`模块「${APP_META[appId].name}」加载超时，请稍后重试。`));
+      }, limit);
       readyWaiters[appId].push(waiter);
     });
   }
@@ -500,7 +550,7 @@
     emit('hub:sync-status', getModuleSyncStates());
 
     try {
-      const api = await ensureAppReady(appId, 12000);
+      const api = await ensureAppReady(appId, 20000);
       if (typeof api.triggerCloudSync !== 'function') {
         throw new Error(`模块「${meta.name}」未提供云同步接口。`);
       }
@@ -515,14 +565,15 @@
       const storedAfter = safeReadJson(meta.storageKey);
       const subCfg = storedAfter.exists && storedAfter.data ? storedAfter.data : {};
 
-      if (rawResult && (rawResult.ok === false || rawResult.status === 'error')) {
-        const errMsg = rawResult.error || rawResult.lastError || `${meta.name} 同步失败`;
+      if (!rawResult || typeof rawResult !== 'object') {
+        const prevState = moduleSyncStatus[appId] || {};
+        const errMsg = prevState.lastError || `${meta.name} 同步未返回有效结果（状态：${prevState.status || 'unknown'}），请稍后重试。`;
         moduleSyncStatus[appId] = {
           status: 'error',
           lastError: errMsg,
-          lastSyncedAt: subCfg.lastSyncedAt || moduleSyncStatus[appId].lastSyncedAt || '',
-          username: subCfg.username || moduleSyncStatus[appId].username || '',
-          gistUrl: subCfg.gistUrl || moduleSyncStatus[appId].gistUrl || ''
+          lastSyncedAt: subCfg.lastSyncedAt || prevState.lastSyncedAt || '',
+          username: subCfg.username || prevState.username || '',
+          gistUrl: subCfg.gistUrl || prevState.gistUrl || ''
         };
         emit('hub:sync-status', getModuleSyncStates());
         return {
@@ -533,7 +584,7 @@
         };
       }
 
-      if (rawResult && rawResult.skipped) {
+      if (rawResult.skipped) {
         moduleSyncStatus[appId] = {
           status: 'disconnected',
           lastError: '',
@@ -546,6 +597,26 @@
           ok: false,
           skipped: true,
           status: 'disconnected',
+          raw: rawResult
+        };
+      }
+
+      if (rawResult.ok === false || rawResult.status === 'error' || rawResult.status === 'offline') {
+        const isOfflineStatus = rawResult.status === 'offline' || (typeof navigator !== 'undefined' && navigator.onLine === false);
+        const nextStatus = isOfflineStatus ? 'offline' : 'error';
+        const errMsg = rawResult.error || rawResult.lastError || (isOfflineStatus ? '当前处于离线状态' : `${meta.name} 同步失败（状态：${rawResult.status || 'error'}）`);
+        moduleSyncStatus[appId] = {
+          status: nextStatus,
+          lastError: errMsg,
+          lastSyncedAt: subCfg.lastSyncedAt || moduleSyncStatus[appId].lastSyncedAt || '',
+          username: subCfg.username || moduleSyncStatus[appId].username || '',
+          gistUrl: subCfg.gistUrl || moduleSyncStatus[appId].gistUrl || ''
+        };
+        emit('hub:sync-status', getModuleSyncStates());
+        return {
+          ok: false,
+          status: nextStatus,
+          error: errMsg,
           raw: rawResult
         };
       }

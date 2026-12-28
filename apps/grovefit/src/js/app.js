@@ -299,6 +299,11 @@
   };
 
   let liveInputTimers = new Map();
+  let appReady = false;
+  let resolveAppReady = null;
+  const appReadyPromise = new Promise((resolve) => {
+    resolveAppReady = resolve;
+  });
 
   /* ================================
      Modal Management
@@ -406,12 +411,75 @@
           }
         },
         triggerCloudSync: async () => {
-          if (GroveFit.GistSync && typeof GroveFit.GistSync.isConfigured === 'function' && GroveFit.GistSync.isConfigured()) {
-            const res = await GroveFit.GistSync.syncNow();
-            await refreshAllData({ notifyHub: true });
-            return res;
+          await appReadyPromise;
+          if (!GroveFit.GistSync || typeof GroveFit.GistSync.isConfigured !== 'function' || !GroveFit.GistSync.isConfigured()) {
+            const st = GroveFit.GistSync && typeof GroveFit.GistSync.getState === 'function'
+              ? GroveFit.GistSync.getState()
+              : (GroveFit.GistSync && typeof GroveFit.GistSync.getStatus === 'function' ? GroveFit.GistSync.getStatus() : {});
+            return Object.assign(
+              { ok: false, skipped: true, configured: false, status: 'disconnected', lastError: '', error: '' },
+              st
+            );
           }
-          return { skipped: true };
+          try {
+            const res = await GroveFit.GistSync.syncNow('hub');
+            if (res && res.dataChanged) {
+              await refreshAllData({ notifyHub: true });
+            }
+            updateStandaloneSyncUi();
+            const st = typeof GroveFit.GistSync.getState === 'function'
+              ? GroveFit.GistSync.getState()
+              : GroveFit.GistSync.getStatus();
+            if (st.status === 'synced') {
+              return Object.assign(
+                {},
+                st,
+                {
+                  ok: true,
+                  skipped: false,
+                  dataChanged: Boolean(res && res.dataChanged),
+                  error: ''
+                }
+              );
+            }
+            if (st.status === 'offline') {
+              return Object.assign(
+                {},
+                st,
+                {
+                  ok: false,
+                  skipped: false,
+                  status: 'offline',
+                  error: st.lastError || '当前处于离线状态'
+                }
+              );
+            }
+            return Object.assign(
+              {},
+              st,
+              {
+                ok: false,
+                skipped: false,
+                error: st.lastError || '燃林同步未完成'
+              }
+            );
+          } catch (err) {
+            updateStandaloneSyncUi();
+            const st = GroveFit.GistSync
+              ? (typeof GroveFit.GistSync.getState === 'function' ? GroveFit.GistSync.getState() : GroveFit.GistSync.getStatus())
+              : { status: 'error', lastError: '' };
+            const errMsg = (err && err.message) || st.lastError || '燃林同步失败，请稍后重试。';
+            return Object.assign(
+              {},
+              st,
+              {
+                ok: false,
+                skipped: false,
+                status: st.status === 'offline' ? 'offline' : 'error',
+                error: errMsg
+              }
+            );
+          }
         }
       });
     } catch (err) {
@@ -2556,31 +2624,42 @@
      Bootstrap
      ================================ */
   async function init() {
-    if (!GroveFit.Storage) {
-      console.error('[GroveFit] Storage module missing.');
-      return;
+    try {
+      if (!GroveFit.Storage) {
+        console.error('[GroveFit] Storage module missing.');
+      } else {
+        await GroveFit.Storage.init();
+      }
+
+      bindEvents();
+
+      // Subscribe to GistSync remote merges so UI auto-refreshes after cloud sync
+      if (GroveFit.GistSync && typeof GroveFit.GistSync.onStatusChange === 'function') {
+        GroveFit.GistSync.onStatusChange((evt) => {
+          updateStandaloneSyncUi();
+          if (evt && evt.dataChanged) {
+            refreshAllData({ notifyHub: true });
+          }
+        });
+      }
+
+      if (GroveFit.Storage) {
+        await refreshAllData({ notifyHub: false });
+      }
+    } catch (err) {
+      console.error('[GroveFit] Init error:', err);
+    } finally {
+      appReady = true;
+      if (resolveAppReady) resolveAppReady();
+      registerWithHub();
+      notifyHubSummary();
     }
-
-    await GroveFit.Storage.init();
-    bindEvents();
-
-    // Subscribe to GistSync remote merges so UI auto-refreshes after cloud sync
-    if (GroveFit.GistSync && typeof GroveFit.GistSync.onStatusChange === 'function') {
-      GroveFit.GistSync.onStatusChange((evt) => {
-        updateStandaloneSyncUi();
-        if (evt && evt.dataChanged) {
-          refreshAllData({ notifyHub: true });
-        }
-      });
-    }
-
-    await refreshAllData({ notifyHub: false });
-    registerWithHub();
-    notifyHubSummary();
   }
 
   GroveFit.App = {
     init,
+    isReady: () => appReady,
+    whenReady: () => appReadyPromise,
     refreshAllData,
     selectDate,
     switchView,
@@ -2588,8 +2667,10 @@
   };
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', () => {
+      init().catch((err) => console.error('[GroveFit] Init error:', err));
+    });
   } else {
-    init();
+    init().catch((err) => console.error('[GroveFit] Init error:', err));
   }
 })();

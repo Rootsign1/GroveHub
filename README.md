@@ -36,7 +36,7 @@
 
 | 相对路径 | 规范用途 | 说明 |
 |---|---|---|
-| `index.html`、`manifest.json`、`sw.js` | 根目录 PWA 入口 | 森间三合一外壳主页、PWA 清单与全站离线缓存 Service Worker（`grovehub-cache-v3`，58 条静态项） |
+| `index.html`、`manifest.json`、`sw.js` | 根目录 PWA 入口 | 森间三合一外壳主页、PWA 清单与全站离线缓存 Service Worker（`grovehub-cache-v4`，58 条静态项，HTML 3 秒超时网络优先 + 静态资源 SWR） |
 | `AGENTS.md`、`README.md`、`.gitignore` | 根目录工程规范 | 工作台接手红线、项目总览与隐私/电子书忽略规则 |
 | `src/css/hub.css`、`src/js/hub-bus.js`、`src/js/hub-app.js` | 外壳源码 | 森间自适应导航、同源总线 `window.GroveHub`、今日总览与统一云同步中心 |
 | `src/scripts/start-local.{ps1,bat}` | 本地运行脚本 | Windows 零依赖 PowerShell/.NET 本地静态服务器（默认端口 `8766`，回退 `8789`） |

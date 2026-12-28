@@ -2363,7 +2363,17 @@
 
     // Non-blocking initial sync if Gist is already configured
     if (GroveRead.GistSync && GroveRead.GistSync.isConfigured()) {
-      GroveRead.GistSync.syncNow('startup').catch(() => {});
+      if (getParentHub()) {
+        // Defer startup sync inside GroveHub so Hub's syncAllModules() does not collide at boot
+        setTimeout(() => {
+          if (!GroveRead.GistSync || !GroveRead.GistSync.isConfigured()) return;
+          const st = typeof GroveRead.GistSync.getState === 'function' ? GroveRead.GistSync.getState() : null;
+          if (st && (st.status === 'syncing' || st.status === 'synced')) return;
+          GroveRead.GistSync.syncNow('startup').catch(() => {});
+        }, 1500);
+      } else {
+        GroveRead.GistSync.syncNow('startup').catch(() => {});
+      }
     }
   }
 

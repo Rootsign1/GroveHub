@@ -62,7 +62,7 @@
     }
     if (!GroveRead.GistSync || !GroveRead.GistSync.isConfigured()) {
       return Object.assign(
-        { ok: false, skipped: true, configured: false, status: 'disconnected', lastError: '' },
+        { ok: false, skipped: true, configured: false, status: 'disconnected', lastError: '', error: '' },
         GroveRead.GistSync ? GroveRead.GistSync.getState() : {}
       );
     }
@@ -75,26 +75,54 @@
         GroveRead.App.refreshSyncModalUI();
       }
       const state = GroveRead.GistSync.getState();
+      if (state.status === 'synced') {
+        return Object.assign(
+          {},
+          state,
+          {
+            ok: true,
+            skipped: false,
+            dataChanged: Boolean(res && res.dataChanged),
+            error: ''
+          }
+        );
+      }
+      if (state.status === 'offline') {
+        return Object.assign(
+          {},
+          state,
+          {
+            ok: false,
+            skipped: false,
+            status: 'offline',
+            error: state.lastError || '当前处于离线状态'
+          }
+        );
+      }
       return Object.assign(
+        {},
+        state,
         {
-          ok: state.status === 'synced',
+          ok: false,
           skipped: false,
-          dataChanged: Boolean(res && res.dataChanged)
-        },
-        state
+          error: state.lastError || `栖页同步未完成（状态：${state.status || 'unknown'}）`
+        }
       );
     } catch (err) {
       if (GroveRead.App && typeof GroveRead.App.refreshSyncModalUI === 'function') {
         GroveRead.App.refreshSyncModalUI();
       }
       const state = GroveRead.GistSync.getState();
+      const errMsg = (err && err.message) || state.lastError || '栖页同步失败，请稍后重试。';
       return Object.assign(
+        {},
+        state,
         {
           ok: false,
           skipped: false,
-          error: (err && err.message) || state.lastError || '同步失败'
-        },
-        state
+          status: state.status === 'offline' ? 'offline' : 'error',
+          error: errMsg
+        }
       );
     }
   }

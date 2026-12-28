@@ -14,7 +14,7 @@
      3. **栖页（GroveRead，`apps/groveread/`）**：森系纸书感多格式离线电子书阅读器。
 2. **零构建、零依赖、全相对路径纯前端 PWA**：
    * 原生 HTML5 + CSS3 + 模块化 Vanilla JS，零 Node/npm、零打包器、零外部 CDN；全部资源引用均为相对路径，既可通过 Windows 内置 PowerShell/.NET 脚本双击运行，也可零构建部署到任意 GitHub Pages 仓库或子路径。
-   * 由根目录单一 Service Worker（`sw.js`，`grovehub-cache-v3`，共 58 条静态项）统一管理全站同源静态资源离线缓存，三个子应用均跳过重复注册。
+   * 由根目录单一 Service Worker（`sw.js`，`grovehub-cache-v4`，共 58 条静态项，HTML 3s 超时网络优先 + 静态子资源 SWR）统一管理全站同源静态资源离线缓存，三个子应用均跳过重复注册。
 3. **纯净零示例数据与温和正向哲学**：
    * 首次打开呈现纯净空林 / 空记录 / 空书架（燃林仅内置 86 个标准健身动作参考库，零虚假打卡或训练日志），无广告、无在线盗版搜书、无惩罚机制。
 4. **双模实时森屿种树与严格手动确认**：
@@ -35,7 +35,7 @@
 | `src/js/hub-bus.js` | `window.GroveHub` 同源总线：模块注册（`registerApp` / `ensureAppReady`）、标签切换与沉浸模式（`switchTab` / `setImmersive`）、实时森屿种树桥接（`previewGroveDayEntry` / `syncToGroveDay`）、统一云同步配置分发与串行多模块同步（`getSharedSyncConfig` / `saveSharedSyncConfig` / `syncAllModules` / `disconnectAllSync`）、今日总览聚合（`notifySummaryChanged` / `refreshAllSummaries` / `getTodayOverview`） |
 | `src/js/hub-app.js` | 外壳主控制器：懒挂载 + 空闲预加载保活 `iframe`、今日总览渲染、统一云同步中心交互、栖页私有书库快捷跳转、种树脉动反馈与根 `./sw.js` 注册 |
 | `manifest.json` | 统一 PWA 应用清单（`name: "森间 · 森屿 × 燃林 × 栖页"`、`short_name: "森间"`、`start_url: "./index.html"`、`scope: "./"`、`background_color/theme_color: "#f5f1e7"`） |
-| `sw.js` | 全站唯一 Service Worker（`grovehub-cache-v3`）：预缓存根目录与三个子应用的全部 58 条运行时静态资源（含栖页 `reader-draw.css` / `reader-draw.js`），同源 GET 网络优先 + 离线回退，`activate` 清理所有旧版缓存，严格放行非 GET 与跨源请求（如 `https://api.github.com`） |
+| `sw.js` | 全站唯一 Service Worker（`grovehub-cache-v4`）：预缓存根目录与三个子应用的全部 58 条运行时静态资源（含栖页 `reader-draw.css` / `reader-draw.js`），HTML/导航采用 3000ms 超时网络优先 + 离线回退，静态子资源（`.js/.css/.svg/.png/.json`）采用当前缓存 Stale-While-Revalidate，`activate` 清理所有旧版缓存，严格放行非 GET 与跨源请求（如 `https://api.github.com`） |
 | `assets/icons/` | 统一品牌图标：`icon.svg`、`apple-touch-icon.png`（180×180）、`icon-512.png`（512×512，`any maskable`），融合森屿绿冠、燃林暖枫与栖页银杏/摊开纸书 |
 | `src/scripts/start-local.{ps1,bat}` | Windows 零依赖 PowerShell/.NET 静态服务（默认端口 `8766`，回退 `8789`，含完整 UTF-8 MIME 映射、目录 `index.html` 解析与严格 `403` 路径穿越拦截） |
 

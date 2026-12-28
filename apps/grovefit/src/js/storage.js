@@ -111,7 +111,51 @@
         } else {
           try {
             this.db = await new Promise((resolve, reject) => {
-              const req = indexedDB.open(DB_NAME, DB_VERSION);
+              let settled = false;
+              const timer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                reject(new Error('IndexedDB open timeout'));
+              }, 5000);
+
+              const finishResolve = (db) => {
+                if (settled) {
+                  try { if (db && typeof db.close === 'function') db.close(); } catch (_) {}
+                  return;
+                }
+                settled = true;
+                clearTimeout(timer);
+                if (db) {
+                  db.onversionchange = () => {
+                    try { db.close(); } catch (_) {}
+                    if (this.db === db) {
+                      this.db = null;
+                      this._initialized = false;
+                      this._initPromise = null;
+                    }
+                  };
+                }
+                resolve(db);
+              };
+
+              const finishReject = (err) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(err);
+              };
+
+              let req;
+              try {
+                req = indexedDB.open(DB_NAME, DB_VERSION);
+              } catch (openErr) {
+                finishReject(openErr);
+                return;
+              }
+
+              req.onblocked = () => {
+                console.warn('[GroveFit] IndexedDB open blocked by another tab');
+              };
               req.onupgradeneeded = (e) => {
                 const db = e.target.result;
                 if (!db.objectStoreNames.contains('workoutLogs')) {
@@ -124,8 +168,8 @@
                   db.createObjectStore('meta', { keyPath: 'key' });
                 }
               };
-              req.onsuccess = () => resolve(req.result);
-              req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+              req.onsuccess = () => finishResolve(req.result);
+              req.onerror = () => finishReject(req.error || new Error('IndexedDB open failed'));
             });
           } catch (err) {
             console.warn('[GroveFit] IndexedDB unavailable, falling back to localStorage:', err);

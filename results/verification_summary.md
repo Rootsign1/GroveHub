@@ -1,8 +1,26 @@
 # 森间（GroveHub）独立验收报告（Verification Summary）
 
-> **最新验收日期**：2026-12-27  
-> **验收范围**：三合一零构建跨端 PWA **「森间 · GroveHub」**（含 2026-12-27 栖页 `GroveRead` **书页手绘涂画笔记**功能升级及 `grovehub-cache-v3` 全站 PWA 回归）  
-> **验收结论**：**100% 通过（静态/PWA/隐私检查 15 / 15 通过；真实 Chrome 三视口书页涂画端到端与回归断言 76 / 76 通过；0 控制台报错、0 未捕获异常、0 HTTP 404/5xx、0 横向溢出；14 张全窗截图人工目视核验全部通过；首轮发现的 3 项缺陷已闭环修复并复验通过）**
+> **最新验收日期**：2026-12-28  
+> **验收范围**：三合一零构建跨端 PWA **「森间 · GroveHub」**（含 2026-12-28 移动端云同步竞态与 iframe 自愈热修复 `grovehub-cache-v4`，以及 2026-12-27 栖页 `GroveRead` 书页手绘涂画功能专项验收）  
+> **验收结论**：**100% 通过（最新热修复静态/PWA/隐私 15 / 15 通过，真实 Chrome `390×844` + `1280×800` 热修复回归 13 / 13 通过；此前栖页涂画三视口验收 76 / 76 通过；全程 0 控制台报错、0 未捕获异常、0 HTTP 404/5xx、0 横向溢出）**
+
+---
+
+## 零、2026-12-28 移动端云同步竞态与 iframe 自愈热修复专项验收（`grovehub-cache-v4`）
+
+### 0.1 静态、PWA v4 与隐私脱敏审计（15 / 15 PASS）
+* **JS 语法校验 (`node --check`)**：全仓 **38 / 38** 个 JS 文件零语法错误（覆盖 13 处热修复改动文件：`sw.js`、`src/js/hub-{bus,app}.js`、三子应用 `sync-gist.js` & `storage.js`、`apps/groveread/src/js/{app,hub-bridge}.js`、`apps/groveday/src/js/hub-bridge.js`、`apps/grovefit/src/js/app.js`）。
+* **`sw.js` 缓存升级与策略审计**：`CACHE_NAME === 'grovehub-cache-v4'`，**58 / 58** 条 `ASSETS` 与磁盘 57 个运行时文件 + `./` 双向 100% 匹配；跨源请求（`api.github.com`）与非 `GET` 跳过护栏完整；HTML 导航升级为 3000ms 超时网络优先回退缓存，静态子资源升级为当前版本 Cache-First / SWR。
+* **全仓隐私脱敏扫描**：排除 `.git/` 与 `BOOK/` 扫描 **72** 个文件，**0 条个人本地绝对路径、0 真实 Token**。
+
+### 0.2 真实无头 Chrome CDP 回归验收（13 / 13 PASS）
+使用可控本地静态服务与 Chrome CDP `Fetch` 拦截模拟 GitHub Gist API + 真实 Web Crypto（AES-256-GCM），在 **iPhone `390×844`** 与 **Desktop `1280×800`** 验证：
+1. **并发启动同步竞态消除（iPhone `390×844`）**：在统一云同步中心点击「保存并一键同步全部模块」前，强制触发 `GroveRead.GistSync.syncNow('startup')` 使其处于 `isSyncing === true` 在途态，确认 `_inflightPromise` 顺利合流，**森屿、燃林、栖页 3 / 3 均稳定达到「已同步」**，零「栖页同步失败」、零超时，3 份私有 Gist（`public: false`）均写入对应 `*-e2ee-v1` 密文；`390×844` 同步中心弹窗无溢出，截图目视核验通过。
+2. **卡死 `grovefit` iframe 双向自愈（Desktop `1280×800`）**：
+   * 首次请求 `/apps/grovefit/index.html` 注入停滞空壳，实测 `Hub.ensureAppReady('grovefit', 5000)` 在 50% 时限触发 `forceReload` 并自愈注册成功；
+   * 连续停滞触发首轮超时（`frameTimedOut`）后恢复服务并触发统一同步，实测立即执行 `forceReload` 恢复燃林并完成 **3 / 3 全部同步**。
+3. **栖页涂画 + E2EE 同步合并回归**：绘制新笔迹 → 加密同步至私有 Gist → 注入设备 B 并发笔迹并合并（双笔均保留）→ 注入远端 `deletedSketches` 墓碑并同步（精准删除远端笔迹且保留本地笔迹）。
+4. **零错零溢出**：`390×844` 与 `1280×800` 全程 **0 控制台报错、0 未捕获异常、0 HTTP 404/5xx、0 横向溢出**。
 
 ---
 

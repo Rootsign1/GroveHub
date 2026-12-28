@@ -72,30 +72,58 @@
     }
     if (!Grove.GistSync || !Grove.GistSync.isConfigured()) {
       return Object.assign(
-        { ok: false, skipped: true, configured: false, status: 'disconnected', lastError: '' },
+        { ok: false, skipped: true, configured: false, status: 'disconnected', lastError: '', error: '' },
         Grove.GistSync ? Grove.GistSync.getState() : {}
       );
     }
     try {
       const res = await Grove.GistSync.syncNow('hub');
       const state = Grove.GistSync.getState();
+      if (state.status === 'synced') {
+        return Object.assign(
+          {},
+          state,
+          {
+            ok: true,
+            skipped: false,
+            dataChanged: Boolean(res && res.dataChanged),
+            error: ''
+          }
+        );
+      }
+      if (state.status === 'offline') {
+        return Object.assign(
+          {},
+          state,
+          {
+            ok: false,
+            skipped: false,
+            status: 'offline',
+            error: state.lastError || '当前处于离线状态'
+          }
+        );
+      }
       return Object.assign(
-        {
-          ok: state.status === 'synced',
-          skipped: false,
-          dataChanged: Boolean(res && res.dataChanged)
-        },
-        state
-      );
-    } catch (err) {
-      const state = Grove.GistSync.getState();
-      return Object.assign(
+        {},
+        state,
         {
           ok: false,
           skipped: false,
-          error: (err && err.message) || state.lastError || '同步失败'
-        },
-        state
+          error: state.lastError || `森屿同步未完成（状态：${state.status || 'unknown'}）`
+        }
+      );
+    } catch (err) {
+      const state = Grove.GistSync.getState();
+      const errMsg = (err && err.message) || state.lastError || '森屿同步失败，请稍后重试。';
+      return Object.assign(
+        {},
+        state,
+        {
+          ok: false,
+          skipped: false,
+          status: state.status === 'offline' ? 'offline' : 'error',
+          error: errMsg
+        }
       );
     }
   }

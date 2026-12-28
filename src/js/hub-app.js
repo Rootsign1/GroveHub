@@ -44,6 +44,8 @@
   const dom = {};
   const mountedFrames = Object.create(null);
   const loadedFrames = Object.create(null);
+  const reloadingFrames = Object.create(null);
+  const reloadTimers = Object.create(null);
 
   let toastTimer = null;
   let pulseTimer = null;
@@ -136,20 +138,48 @@
     }
   }
 
-  function mountFrame(appId) {
+  function mountFrame(appId, options) {
     const iframe = dom.frames[appId];
     if (!iframe) return;
 
-    if (iframe.getAttribute('src')) {
-      mountedFrames[appId] = true;
-      return;
-    }
-
+    const forceReload = Boolean(options && options.forceReload);
     const targetSrc = iframe.getAttribute('data-src')
       || (Hub.APP_META && Hub.APP_META[appId] ? Hub.APP_META[appId].src : '');
     if (!targetSrc) return;
 
+    const curSrc = iframe.getAttribute('src');
+    if (!forceReload && (reloadingFrames[appId] || (curSrc && curSrc !== 'about:blank'))) {
+      mountedFrames[appId] = true;
+      return;
+    }
+
     mountedFrames[appId] = true;
+
+    if (forceReload && (reloadingFrames[appId] || (curSrc && curSrc !== 'about:blank'))) {
+      if (reloadTimers[appId]) {
+        clearTimeout(reloadTimers[appId]);
+        reloadTimers[appId] = null;
+      }
+      reloadingFrames[appId] = true;
+      loadedFrames[appId] = false;
+      const loader = document.querySelector(`[data-loader-for="${appId}"]`);
+      if (loader) {
+        loader.classList.remove('is-loaded');
+      }
+      iframe.removeAttribute('src');
+      try {
+        iframe.src = 'about:blank';
+      } catch (e) {}
+      reloadTimers[appId] = setTimeout(() => {
+        reloadingFrames[appId] = false;
+        reloadTimers[appId] = null;
+        if (dom.frames[appId] === iframe) {
+          iframe.setAttribute('src', targetSrc);
+        }
+      }, 20);
+      return;
+    }
+
     iframe.setAttribute('src', targetSrc);
   }
 
@@ -162,10 +192,10 @@
       : (cb, timeout) => setTimeout(cb, Math.min(timeout || 600, 600));
 
     runIdle(() => {
-      mountFrame('grovefit');
+      Hub.mountAppFrame('grovefit');
       setTimeout(() => {
         runIdle(() => {
-          mountFrame('groveread');
+          Hub.mountAppFrame('groveread');
         }, 1200);
       }, 320);
     }, 900);
@@ -731,7 +761,8 @@
         mountedFrames[appId] = true;
       }
       iframe.addEventListener('load', () => {
-        if (!iframe.getAttribute('src')) return;
+        const curSrc = iframe.getAttribute('src');
+        if (!curSrc || curSrc === 'about:blank') return;
         markFrameLoaded(appId);
         if (appId === 'groveday') {
           scheduleIdlePreload();
@@ -874,7 +905,7 @@
 
     // Cold load ALWAYS defaults cleanly to 森屿 (groveday)
     applyActiveTabUI('groveday');
-    mountFrame('groveday');
+    Hub.mountAppFrame('groveday');
 
     // Sync initial visual indicators from already-loaded state
     APP_ORDER.forEach((appId) => {

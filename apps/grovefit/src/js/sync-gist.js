@@ -56,6 +56,9 @@
       this.isSyncing = false;
       this._isApplyingMerge = false;
       this.pendingResync = false;
+      this._inflightPromise = null;
+      this._inflightCredKey = '';
+      this._immediateWaiters = 0;
       this.debounceTimer = null;
       this.listeners = new Set();
 
@@ -89,6 +92,12 @@
 
     isConfigured() {
       return !!(this.config && this.config.token && this.config.token.trim().length > 0);
+    }
+
+    _getCredKey() {
+      const token = (this.config && this.config.token ? this.config.token : '').trim();
+      const passphrase = (this.config && this.config.passphrase ? this.config.passphrase : '').trim();
+      return `${token}\0${passphrase}`;
     }
 
     getConfig() {
@@ -266,14 +275,32 @@
         return this.getStatus();
       }
 
-      const prevToken = (this.config && this.config.token ? this.config.token : '').trim();
+      if (!this.config || typeof this.config !== 'object') {
+        this.config = defaultConfig();
+      }
+      const stored = this._loadConfig();
+      const prevToken = (this.config.token ? this.config.token : '').trim();
+      const prevPassphrase = (this.config.passphrase ? this.config.passphrase : '').trim();
+      const prevStoredToken = (stored && stored.token ? stored.token : '').trim();
       const nextPassphrase = passphrase !== undefined
         ? String(passphrase || '').trim()
-        : (this.config.passphrase || '').trim();
+        : prevPassphrase;
+      const credsUnchanged = cleanToken === prevToken && nextPassphrase === prevPassphrase;
 
       if (cleanToken === prevToken) {
+        if (prevStoredToken === cleanToken) {
+          this.config.gistId = this.config.gistId || stored.gistId || '';
+          this.config.gistUrl = this.config.gistUrl || stored.gistUrl || '';
+          this.config.username = this.config.username || stored.username || '';
+          this.config.lastSyncedAt = this.config.lastSyncedAt || stored.lastSyncedAt || '';
+        }
         this.config.token = cleanToken;
         this.config.passphrase = nextPassphrase;
+      } else if (prevStoredToken === cleanToken) {
+        this.config = Object.assign(defaultConfig(), stored, {
+          token: cleanToken,
+          passphrase: nextPassphrase
+        });
       } else {
         this.config = Object.assign(defaultConfig(), {
           token: cleanToken,
@@ -283,7 +310,9 @@
 
       this._saveConfig();
       if (!this.isSyncing) {
-        this.status = 'idle';
+        if (!(credsUnchanged && this.status === 'synced')) {
+          this.status = 'idle';
+        }
         this.lastError = '';
       }
       this._emit({ dataChanged: false, reason: 'shared-config' });
@@ -327,147 +356,192 @@
         return null;
       }
 
-      if (this.isSyncing) {
+      if (this.isSyncing && this._inflightPromise) {
+        const inflight = this._inflightPromise;
+        const inflightKey = this._inflightCredKey;
+        if (reason === 'hub' || reason === 'manual') {
+          this._immediateWaiters += 1;
+          let inflightResult;
+          try {
+            inflightResult = await inflight;
+          } catch (err) {
+            this._immediateWaiters = Math.max(0, this._immediateWaiters - 1);
+            if (this.isConfigured() && this._getCredKey() !== inflightKey) {
+              this.pendingResync = false;
+              return this.syncNow(reason);
+            }
+            if (this._immediateWaiters === 0) {
+              this.pendingResync = false;
+            }
+            throw err;
+          }
+          this._immediateWaiters = Math.max(0, this._immediateWaiters - 1);
+          if (this.isConfigured() && (inflightKey !== this._getCredKey() || this.pendingResync)) {
+            this.pendingResync = false;
+            return this.syncNow(reason);
+          }
+          return inflightResult;
+        }
         this.pendingResync = true;
-        return null;
+        return inflight;
       }
 
       if (!GroveFit.Storage || !GroveFit.Crypto) {
-        throw new Error('燃林本地存储或加密模块尚未初始化，请刷新页面后重试。');
+        const initErrMsg = '燃林本地存储或加密模块尚未初始化，请刷新页面后重试。';
+        this.status = 'error';
+        this.lastError = initErrMsg;
+        this._emit({ dataChanged: false, reason });
+        throw new Error(initErrMsg);
       }
 
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+
       this.isSyncing = true;
+      this._inflightCredKey = this._getCredKey();
       this.status = 'syncing';
       this.lastError = '';
       this._emit({ dataChanged: false, reason });
 
-      try {
-        let remoteGist = null;
+      const runPromise = (async () => {
+        try {
+          let remoteGist = null;
 
-        // 1. Try known gistId first
-        if (this.config.gistId) {
-          try {
-            const candidate = await this._ghFetch(`/gists/${encodeURIComponent(this.config.gistId)}`, { method: 'GET' });
-            if (candidate && candidate.files && candidate.files[GIST_FILENAME]) {
-              remoteGist = candidate;
-            } else {
-              this.config.gistId = '';
-            }
-          } catch (err) {
-            if (err && err.code === 404) {
-              this.config.gistId = '';
-              remoteGist = null;
-            } else {
-              throw err;
-            }
-          }
-        }
-
-        // 2. Auto-discover existing GroveFit Secret Gist across up to 5 pages
-        if (!remoteGist) {
-          const summaryGist = await this._findExistingGist();
-          if (summaryGist && summaryGist.id) {
-            remoteGist = await this._ghFetch(`/gists/${encodeURIComponent(summaryGist.id)}`, { method: 'GET' });
-          }
-        }
-
-        let mergedPayload;
-        let dataChanged = false;
-        let merged = false;
-        let created = false;
-
-        if (remoteGist) {
-          const beforeLocal = await GroveFit.Storage.exportSyncPayload();
-          const rawText = await this._readGistContent(remoteGist);
-          const remotePayload = await GroveFit.Crypto.decryptJson(
-            rawText,
-            this.config.passphrase,
-            E2EE_FORMAT_TAG
-          );
-
-          this._isApplyingMerge = true;
-          try {
-            mergedPayload = await GroveFit.Storage.mergeRemoteSyncPayload(remotePayload);
-          } finally {
-            this._isApplyingMerge = false;
-          }
-
-          dataChanged = didWorkoutDataChange(beforeLocal, mergedPayload);
-          merged = true;
-
-          const encoded = await GroveFit.Crypto.encryptJson(
-            mergedPayload,
-            this.config.passphrase,
-            E2EE_FORMAT_TAG
-          );
-          const updated = await this._ghFetch(`/gists/${encodeURIComponent(remoteGist.id)}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              description: GIST_DESCRIPTION,
-              files: {
-                [GIST_FILENAME]: { content: encoded }
+          // 1. Try known gistId first
+          if (this.config.gistId) {
+            try {
+              const candidate = await this._ghFetch(`/gists/${encodeURIComponent(this.config.gistId)}`, { method: 'GET' });
+              if (candidate && candidate.files && candidate.files[GIST_FILENAME]) {
+                remoteGist = candidate;
+              } else {
+                this.config.gistId = '';
               }
-            })
-          });
-
-          this.config.gistId = (updated && updated.id) || remoteGist.id;
-          this.config.gistUrl = (updated && updated.html_url) || remoteGist.html_url || '';
-          this.config.username = (updated && updated.owner && updated.owner.login)
-            || (remoteGist.owner && remoteGist.owner.login)
-            || this.config.username;
-        } else {
-          // Brand-new Secret Gist (public: false) for first-time setup
-          mergedPayload = await GroveFit.Storage.exportSyncPayload();
-          const encoded = await GroveFit.Crypto.encryptJson(
-            mergedPayload,
-            this.config.passphrase,
-            E2EE_FORMAT_TAG
-          );
-          const createdGist = await this._ghFetch('/gists', {
-            method: 'POST',
-            body: JSON.stringify({
-              description: GIST_DESCRIPTION,
-              public: false,
-              files: {
-                [GIST_FILENAME]: { content: encoded }
+            } catch (err) {
+              if (err && err.code === 404) {
+                this.config.gistId = '';
+                remoteGist = null;
+              } else {
+                throw err;
               }
-            })
-          });
+            }
+          }
 
-          created = true;
-          this.config.gistId = createdGist.id;
-          this.config.gistUrl = createdGist.html_url || '';
-          this.config.username = (createdGist.owner && createdGist.owner.login) || this.config.username || '';
+          // 2. Auto-discover existing GroveFit Secret Gist across up to 5 pages
+          if (!remoteGist) {
+            const summaryGist = await this._findExistingGist();
+            if (summaryGist && summaryGist.id) {
+              remoteGist = await this._ghFetch(`/gists/${encodeURIComponent(summaryGist.id)}`, { method: 'GET' });
+            }
+          }
+
+          let mergedPayload;
+          let dataChanged = false;
+          let merged = false;
+          let created = false;
+
+          if (remoteGist) {
+            const beforeLocal = await GroveFit.Storage.exportSyncPayload();
+            const rawText = await this._readGistContent(remoteGist);
+            const remotePayload = await GroveFit.Crypto.decryptJson(
+              rawText,
+              this.config.passphrase,
+              E2EE_FORMAT_TAG
+            );
+
+            this._isApplyingMerge = true;
+            try {
+              mergedPayload = await GroveFit.Storage.mergeRemoteSyncPayload(remotePayload);
+            } finally {
+              this._isApplyingMerge = false;
+            }
+
+            dataChanged = didWorkoutDataChange(beforeLocal, mergedPayload);
+            merged = true;
+
+            const encoded = await GroveFit.Crypto.encryptJson(
+              mergedPayload,
+              this.config.passphrase,
+              E2EE_FORMAT_TAG
+            );
+            const updated = await this._ghFetch(`/gists/${encodeURIComponent(remoteGist.id)}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                description: GIST_DESCRIPTION,
+                files: {
+                  [GIST_FILENAME]: { content: encoded }
+                }
+              })
+            });
+
+            this.config.gistId = (updated && updated.id) || remoteGist.id;
+            this.config.gistUrl = (updated && updated.html_url) || remoteGist.html_url || '';
+            this.config.username = (updated && updated.owner && updated.owner.login)
+              || (remoteGist.owner && remoteGist.owner.login)
+              || this.config.username;
+          } else {
+            // Brand-new Secret Gist (public: false) for first-time setup
+            mergedPayload = await GroveFit.Storage.exportSyncPayload();
+            const encoded = await GroveFit.Crypto.encryptJson(
+              mergedPayload,
+              this.config.passphrase,
+              E2EE_FORMAT_TAG
+            );
+            const createdGist = await this._ghFetch('/gists', {
+              method: 'POST',
+              body: JSON.stringify({
+                description: GIST_DESCRIPTION,
+                public: false,
+                files: {
+                  [GIST_FILENAME]: { content: encoded }
+                }
+              })
+            });
+
+            created = true;
+            this.config.gistId = createdGist.id;
+            this.config.gistUrl = createdGist.html_url || '';
+            this.config.username = (createdGist.owner && createdGist.owner.login) || this.config.username || '';
+          }
+
+          this.config.lastSyncedAt = new Date().toISOString();
+          this._saveConfig();
+          this.status = 'synced';
+          this.lastError = '';
+          this._emit({ dataChanged, merged, created, reason });
+
+          return {
+            username: this.config.username,
+            gistId: this.config.gistId,
+            gistUrl: this.config.gistUrl,
+            merged,
+            created,
+            mergedPayload,
+            dataChanged,
+            lastSyncedAt: this.config.lastSyncedAt
+          };
+        } catch (err) {
+          const errMsg = (err && typeof err.message === 'string' && err.message.trim())
+            ? err.message.trim()
+            : '同步失败，请稍后重试。';
+          this.status = 'error';
+          this.lastError = errMsg;
+          this._emit({ dataChanged: false, reason });
+          throw (err instanceof Error ? err : new Error(errMsg));
+        } finally {
+          this.isSyncing = false;
+          this._inflightPromise = null;
+          this._inflightCredKey = '';
+          if (this.pendingResync && this._immediateWaiters === 0) {
+            this.pendingResync = false;
+            this.scheduleSync();
+          }
         }
+      })();
 
-        this.config.lastSyncedAt = new Date().toISOString();
-        this._saveConfig();
-        this.status = 'synced';
-        this.lastError = '';
-        this._emit({ dataChanged, merged, created, reason });
-
-        return {
-          username: this.config.username,
-          gistId: this.config.gistId,
-          gistUrl: this.config.gistUrl,
-          merged,
-          created,
-          mergedPayload,
-          dataChanged,
-          lastSyncedAt: this.config.lastSyncedAt
-        };
-      } catch (err) {
-        this.status = 'error';
-        this.lastError = (err && err.message) || '同步失败，请稍后重试。';
-        this._emit({ dataChanged: false, reason });
-        throw err;
-      } finally {
-        this.isSyncing = false;
-        if (this.pendingResync) {
-          this.pendingResync = false;
-          this.scheduleSync();
-        }
+      if (this.isSyncing) {
+        this._inflightPromise = runPromise;
       }
+      return runPromise;
     }
   }
 
